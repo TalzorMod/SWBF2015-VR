@@ -1,0 +1,124 @@
+# SWBF2015-VR (`v1.0.0`) — by **TalzorMod**
+
+**Native DirectX 11 OpenXR VR Mod for *Star Wars Battlefront (2015) Ultimate Edition***
+
+> [Deutsche Anleitung / German README](README_DE.md) · Project by **[TalzorMod](https://github.com/TalzorMod)**
+
+SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native dual-eye 3D stereo VR**, **6DOF hand-aiming with tracked 1P blasters**, **two-handed virtual stock stabilization**, **floating 3D in-game HUD**, **controller haptics**, and an **in-headset quick-settings menu** to Frostbite 3's *Star Wars Battlefront (2015)* via **OpenXR** — no VorpX, no external injector, and no runtime dependencies.
+
+> **IMPORTANT — OFFLINE ONLY (SKIRMISH & MISSIONS)**
+> This mod is strictly built for **offline single-player Skirmish and Missions**. It includes an offline safety guard that blocks online/multiplayer launch arguments and verifies the exact executable build (`1.0.7.64833`, PE timestamp `0x586BB774`). **Remove `dinput8.dll` before playing online multiplayer.**
+
+---
+
+## Key Features
+
+- **True Native Dual-Eye Stereo 3D (`StereoSBS`) & 6DOF Mono (`Mono6DOF`)**: Hooks Frostbite's `WorldRenderModule::buildWorldViews` to render full-resolution per-eye D3D11 textures with asymmetric OpenXR eye FOVs, exact IPD, and rock-solid frame-matched camera tracking.
+- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, anti-aliasing, HBAO, eye resolution scale, snap-turn, comfort vignette, two-handed grip, left-handed mode, seated height offset, HUD, reticle style, gestures, and haptics live inside your headset — and save directly to `swbfvr.ini`.
+- **Decoupled 6DOF Hand-Aim & Head-Aim (`F11` or `Menu + X`)**:
+  - **Hand 6DOF (Cyan 3D reticle)**: Aim independently with your VR motion controller while your 1P blaster tracks hand position and wrist roll in true 3D stereo.
+  - **Head-Aim (Gold 3D reticle)**: Look-to-aim mode for relaxed seated or gamepad-style play.
+  - **Two-Handed Grip ("Virtual Stock")**: Grip with your off-hand in front of the blaster (`10–65 cm`) in Hand-Aim mode to stabilize your barrel along both hands, with haptic confirmation and Star Card bumper protection.
+- **Projective Sky & Cloud Fix**: Corrects Frostbite's `PhysicalSky` frustum corner rays for asymmetric VR lenses — zero lens distortion or sky drift.
+- **Crisp Frostbite VR Visuals**: Native **Frostbite SMAA 1x** (or independent **Per-Eye TAA**), **stereo-safe single-frame HBAO**, LOD boost (`1.35×`), sharper texture mip bias (`-0.32`), `16×` anisotropic filtering, and optional CAS sharpening.
+- **Real In-Game 2D HUD in 3D VR (`F7` or `Menu + Y`)**: Renders minimap, health, blaster cooling bar, Star Cards, objectives, and pause menus on a comfortable floating 3D stereo plane (`2.2 m`) while masking the flat center crosshair during live aiming.
+- **Full VR Comfort & Accessibility**: Instant **Snap-Turn** (`15°–90°`) or **Smooth-Turn**, optional dynamic **Comfort Vignette**, **Left-Handed Mode** (with optional stick swap), **Seated/Standing Height Offset** (`-0.60 m` to `+0.60 m`), **Melee Swing** gesture, and **Crosshair / Center Dot / Off** reticle styles.
+- **Multi-Headset OpenXR Support & Haptics**: Tested on **Apple Vision Pro (KRVR XR Runtime 2.0 + PSVR2 Sense)** and built with native OpenXR profiles for **Meta Quest 3 / 3S (Virtual Desktop VDXR / Meta Link)**, **Valve Index**, **PSVR2 PC Adapter**, **Pico 4**, **HP Reverb G2**, **HTC Vive Cosmos**, and **WMR** — including full `XInputSetState` → OpenXR vibration haptics.
+
+---
+
+## Installation (No Installer Needed)
+
+1. Download **`SWBF2015-VR-v1.0.0-win64.zip`** from the [Releases](../../releases) page.
+2. Extract **`dinput8.dll`** and **`swbfvr.ini`** directly into your *Star Wars Battlefront (2015)* installation folder (right next to `starwarsbattlefront.exe`), e.g.:
+   - Steam: `C:\Program Files (x86)\Steam\steamapps\common\STAR WARS Battlefront\`
+   - EA App / Origin: `C:\Program Files\EA Games\STAR WARS Battlefront\`
+3. *(Optional)* Copy one of the tailored presets from `presets/` as your `swbfvr.ini` (see Headset Setup below).
+4. **Important in-game setting**: In Battlefront's **Settings → Gameplay**, set **Default View** to **1st Person** for the best infantry VR experience. *(Note: Hero Battles are 3rd-person by game design because SWBF2015 Heroes have no 1st-person viewmodel.)*
+5. Make sure your OpenXR runtime is running, launch the game, start an offline **Skirmish** or **Mission**, and press **`F6`** (or **`Menu + B`**) to enter native **Stereo-3D VR**!
+
+### Uninstall
+Simply delete `dinput8.dll` (and optionally `swbfvr.ini` / `swbfvr.log`) from your game folder — zero registry changes or game file modifications are made.
+
+---
+
+## Headset Setup Guide
+
+| Headset / Runtime | OpenXR Runtime Setup | Recommended Preset & `vr_scale` |
+| --- | --- | --- |
+| **Meta Quest 3 / 3S + Virtual Desktop** | Set Virtual Desktop Streamer OpenXR Runtime to **VDXR** | `presets/swbfvr_quest3_virtual_desktop.ini` (`vr_scale = 0.85–1.00`) |
+| **Meta Quest 3 / 2 + Meta Link / Air Link** | Set **Meta Quest Link** as active OpenXR runtime | `presets/swbfvr_quest3_virtual_desktop.ini` (`vr_scale = 0.85–1.00`) |
+| **Valve Index / PSVR2 PC Adapter / Pico 4 (SteamVR)** | Set **SteamVR** as active OpenXR runtime; keep SteamVR resolution at `100%` | `presets/swbfvr_steamvr.ini` (`vr_scale = 0.85–1.00`) |
+| **Apple Vision Pro + KRVR 2.0 + PSVR2 Sense** | Active KRVR OpenXR runtime | `presets/swbfvr_apple_vision_pro_krvr.ini` (`vr_scale = 0.90` for 90 Hz / `0.85` for 100 Hz) |
+
+> Tip: You can fine-tune **Eye Scale (`vr_scale`)**, **Anti-Aliasing**, **Stereo HBAO**, and all comfort options live inside VR with **`F8`** or **`Menu + R3`**, then select **`Save swbfvr.ini`**.
+
+---
+
+## Controls & Shortcuts
+
+### Keyboard Hotkeys
+| Key | Action |
+| --- | --- |
+| `F5` | Toggle 1st-Person / 3rd-Person view |
+| `F6` | Cycle VR Mode (**Theater → Stereo-3D (`StereoSBS`) → 6DOF Mono → Theater**) |
+| `F7` | Toggle 3D In-Game **VR HUD** on / off |
+| `F8` | Open / close **In-VR Quick-Settings Menu** (arrows / Enter / Esc also work) |
+| `F9` | Recenter VR view & aim |
+| `F11` | Toggle Aim Mode (**Head-Aim Gold** ↔ **Hand-Aim 6DOF Cyan**) |
+
+### VR Motion Controller Shortcuts (No Keyboard Required)
+A quick tap on the left **Menu** button opens the game's normal **Pause Menu**. Holding **Menu** while tapping another button triggers VR shortcuts with haptic confirmation:
+
+| Chord | Action |
+| --- | --- |
+| `Menu + R3` | Open / close **In-VR Quick-Settings Menu** |
+| `L3 + R3` (hold 350 ms) | **Recenter** view & aim |
+| `Menu + A` (Cross) | **Recenter** view & aim |
+| `Menu + B` (Circle) | Cycle VR Mode (**Theater → Stereo-3D → 6DOF Mono**) |
+| `Menu + X` (Square) | Toggle Aim Mode (**Head** ↔ **Hand 6DOF**) |
+| `Menu + Y` (Triangle) | Toggle **VR HUD** |
+| `Menu + L3` | Toggle **1st-Person / 3rd-Person** |
+
+### Inside the In-VR Quick-Settings Menu (`F8` / `Menu + R3`)
+- **Thumbstick Up / Down**: Navigate items
+- **Thumbstick Left / Right** or **`A`**: Adjust value / toggle / execute
+- **`B`** (or `Menu + R3` / `F8`): Close menu cleanly without triggering crouch/roll in-game
+- **`Save swbfvr.ini`** (bottom of menu): Persists all live settings atomically to `swbfvr.ini`
+
+---
+
+## Troubleshooting
+
+- **Game launches on monitor only / no headset image**: Check `swbfvr.log` in your game directory and verify your active OpenXR runtime (VDXR, Meta Link, SteamVR, or KRVR) is running before launching `starwarsbattlefront.exe`.
+- **Stutters on high refresh rates (e.g. 100 Hz / 120 Hz)**: Open the In-VR menu (`F8` / `Menu + R3`) and lower **Eye Scale** by `0.05` (e.g., `0.90 → 0.85`) or toggle **Stereo HBAO** off until FPS locks cleanly to your headset refresh rate.
+- **3rd-person view on spawn**: Set **Default View = 1st Person** inside Battlefront's Gameplay settings (or tap `F5` / `Menu + L3`). Note that Hero Battles are 3rd-person by game design.
+- **Build mismatch in `swbfvr.log`**: SWBF2015-VR targets *Star Wars Battlefront (2015) Ultimate Edition* (`Build 1.0.7.64833`, PE timestamp `0x586BB774`).
+
+---
+
+## Building from Source
+
+Requires CMake 3.25+, Ninja, and either **LLVM-MinGW x64** (`mingw-x64-release` preset) or **Visual Studio 2022 x64** (`vs2022-x64` preset). OpenXR SDK and MinHook are fetched automatically via CMake `FetchContent`.
+
+```powershell
+# Optional: load portable toolchain PATH if using ..\tools\
+. .\tools\env.ps1
+
+cmake --preset mingw-x64-release
+cmake --build build
+ctest --test-dir build --output-on-failure
+
+# Optional: verify live OpenXR runtime + D3D11 pipeline without launching the game
+.\build\swbfvr_smoke_openxr.exe
+
+# Package a release ZIP under dist\
+.\tools\package_release.ps1
+```
+
+---
+
+## License & Disclaimer
+
+Created by **TalzorMod** and released under the [MIT License](LICENSE).  
+*Star Wars Battlefront* and *Frostbite* are trademarks of Electronic Arts Inc. and Lucasfilm Ltd. This is an unofficial, non-commercial, fan-made open-source project not affiliated with EA, DICE, or Disney/Lucasfilm.

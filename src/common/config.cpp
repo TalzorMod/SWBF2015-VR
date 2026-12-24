@@ -1,0 +1,394 @@
+#include "common/config.hpp"
+
+#include <windows.h>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+
+namespace swbfvr::config {
+
+namespace {
+
+std::string trim(std::string_view s) {
+    size_t start = 0;
+    while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) {
+        ++start;
+    }
+    size_t end = s.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) {
+        --end;
+    }
+    return std::string(s.substr(start, end - start));
+}
+
+std::string to_lower(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
+
+bool parse_bool(std::string_view val, bool fallback) {
+    const std::string low = to_lower(trim(val));
+    if (low == "1" || low == "true" || low == "yes" || low == "on") {
+        return true;
+    }
+    if (low == "0" || low == "false" || low == "no" || low == "off") {
+        return false;
+    }
+    return fallback;
+}
+
+float parse_float(std::string_view val, float fallback) {
+    const std::string s = trim(val);
+    if (s.empty()) {
+        return fallback;
+    }
+    char* end = nullptr;
+    const float v = std::strtof(s.c_str(), &end);
+    if (end == s.c_str()) {
+        return fallback;
+    }
+    return v;
+}
+
+void apply_kv(const std::string& key, const std::string& val, Config& cfg) {
+    const std::string k = to_lower(key);
+    if (k == "enabled") {
+        cfg.enabled = parse_bool(val, cfg.enabled);
+    } else if (k == "theater") {
+        cfg.theater = parse_bool(val, cfg.theater);
+    } else if (k == "research") {
+        cfg.research = parse_bool(val, cfg.research);
+    } else if (k == "virtual_gamepad") {
+        cfg.virtual_gamepad = parse_bool(val, cfg.virtual_gamepad);
+    } else if (k == "theater_width_m") {
+        cfg.theater_width_m = std::clamp(parse_float(val, cfg.theater_width_m), 0.5f, 12.0f);
+    } else if (k == "theater_distance_m") {
+        cfg.theater_distance_m = std::clamp(parse_float(val, cfg.theater_distance_m), 0.5f, 12.0f);
+    } else if (k == "theater_height_m") {
+        cfg.theater_height_m = std::clamp(parse_float(val, cfg.theater_height_m), -3.0f, 3.0f);
+    } else if (k == "vr_scale") {
+        cfg.vr_scale = std::clamp(parse_float(val, cfg.vr_scale), 0.25f, 1.00f);
+    } else if (k == "world_scale") {
+        cfg.world_scale = std::clamp(parse_float(val, cfg.world_scale), 0.25f, 4.0f);
+    } else if (k == "ipd_scale") {
+        cfg.ipd_scale = std::clamp(parse_float(val, cfg.ipd_scale), 0.0f, 2.0f);
+    } else if (k == "culling_fov") {
+        cfg.culling_fov = std::clamp(parse_float(val, cfg.culling_fov), 60.0f, 140.0f);
+    } else if (k == "auto_vr_clean") {
+        cfg.auto_vr_clean = parse_bool(val, cfg.auto_vr_clean);
+    } else if (k == "vr_delay") {
+        cfg.vr_delay = std::clamp(static_cast<int>(std::lround(parse_float(val, static_cast<float>(cfg.vr_delay)))), 0, 2);
+    } else if (k == "stereo_delay") {
+        cfg.stereo_delay = std::clamp(static_cast<int>(std::lround(parse_float(val, static_cast<float>(cfg.stereo_delay)))), 0, 2);
+    } else if (k == "stereo_asym_fov") {
+        cfg.stereo_asym_fov = parse_bool(val, cfg.stereo_asym_fov);
+    } else if (k == "head_aim") {
+        cfg.head_aim = parse_bool(val, cfg.head_aim);
+        if (!cfg.head_aim) {
+            cfg.aim_mode = "off";
+        } else if (cfg.aim_mode == "off") {
+            cfg.aim_mode = "head";
+        }
+    } else if (k == "aim_mode") {
+        const std::string low = to_lower(trim(val));
+        if (low == "head" || low == "hand" || low == "off") {
+            cfg.aim_mode = low;
+            cfg.head_aim = (cfg.aim_mode != "off");
+        }
+    } else if (k == "hand_pitch_offset_deg") {
+        cfg.hand_pitch_offset_deg = std::clamp(parse_float(val, cfg.hand_pitch_offset_deg), -45.0f, 45.0f);
+    } else if (k == "vr_res_scale") {
+        cfg.vr_res_scale = std::clamp(parse_float(val, cfg.vr_res_scale), 0.5f, 2.0f);
+    } else if (k == "vr_sharpen") {
+        cfg.vr_sharpen = std::clamp(parse_float(val, cfg.vr_sharpen), 0.0f, 1.0f);
+    } else if (k == "mono_taa") {
+        cfg.mono_taa = parse_bool(val, cfg.mono_taa);
+    } else if (k == "sbs_res_scale") {
+        cfg.sbs_res_scale = std::clamp(parse_float(val, cfg.sbs_res_scale), 0.5f, 2.0f);
+    } else if (k == "sbs_native_rt") {
+        cfg.sbs_native_rt = parse_bool(val, cfg.sbs_native_rt);
+    } else if (k == "sbs_aa_mode") {
+        const std::string low = to_lower(trim(val));
+        if (low == "smaa" || low == "taa" || low == "fxaa" || low == "none") {
+            cfg.sbs_aa_mode = low;
+        }
+    } else if (k == "vr_hbao") {
+        cfg.vr_hbao = parse_bool(val, cfg.vr_hbao);
+    } else if (k == "vr_resample_mode") {
+        const std::string low = to_lower(trim(val));
+        if (low == "lanczos" || low == "bicubic_sharp" || low == "bicubic" || low == "linear") {
+            cfg.vr_resample_mode = low;
+        }
+    } else if (k == "vr_taa_sharpness") {
+        cfg.vr_taa_sharpness = std::clamp(parse_float(val, cfg.vr_taa_sharpness), 0.0f, 2.0f);
+    } else if (k == "vr_lod_scale") {
+        cfg.vr_lod_scale = std::clamp(parse_float(val, cfg.vr_lod_scale), 0.5f, 4.0f);
+    } else if (k == "vr_mip_bias") {
+        cfg.vr_mip_bias = std::clamp(parse_float(val, cfg.vr_mip_bias), -1.5f, 1.0f);
+    } else if (k == "vr_anisotropy") {
+        const int parsed = static_cast<int>(std::lround(parse_float(val, static_cast<float>(cfg.vr_anisotropy))));
+        cfg.vr_anisotropy = (parsed < 0) ? -1 : std::clamp(parsed, 0, 16);
+    } else if (k == "vr_reticle") {
+        cfg.vr_reticle = parse_bool(val, cfg.vr_reticle);
+    } else if (k == "reticle_scale") {
+        cfg.reticle_scale = std::clamp(parse_float(val, cfg.reticle_scale), 0.25f, 2.0f);
+    } else if (k == "reticle_depth_m") {
+        cfg.reticle_depth_m = std::clamp(parse_float(val, cfg.reticle_depth_m), 1.0f, 100.0f);
+    } else if (k == "auto_first_person") {
+        cfg.auto_first_person = parse_bool(val, cfg.auto_first_person);
+    } else if (k == "sbs_asym_fov") {
+        cfg.sbs_asym_fov = parse_bool(val, cfg.sbs_asym_fov);
+    } else if (k == "haptic_scale") {
+        cfg.haptic_scale = std::clamp(parse_float(val, cfg.haptic_scale), 0.0f, 1.0f);
+    } else if (k == "controller_shortcuts") {
+        cfg.controller_shortcuts = parse_bool(val, cfg.controller_shortcuts);
+    } else if (k == "vr_hud") {
+        cfg.vr_hud = parse_bool(val, cfg.vr_hud);
+    } else if (k == "vr_hud_scale") {
+        cfg.vr_hud_scale = std::clamp(parse_float(val, cfg.vr_hud_scale), 0.4f, 2.0f);
+    } else if (k == "vr_hud_depth_m") {
+        cfg.vr_hud_depth_m = std::clamp(parse_float(val, cfg.vr_hud_depth_m), 0.8f, 10.0f);
+    } else if (k == "vr_hud_mask_center") {
+        cfg.vr_hud_mask_center = parse_bool(val, cfg.vr_hud_mask_center);
+    } else if (k == "vr_weapon_6dof") {
+        cfg.vr_weapon_6dof = parse_bool(val, cfg.vr_weapon_6dof);
+    } else if (k == "vr_weapon_y_offset") {
+        cfg.vr_weapon_y_offset = std::clamp(parse_float(val, cfg.vr_weapon_y_offset), -0.40f, 0.20f);
+    } else if (k == "turn_mode") {
+        const std::string low = to_lower(trim(val));
+        if (low == "smooth" || low == "snap") {
+            cfg.turn_mode = low;
+        }
+    } else if (k == "snap_turn_deg") {
+        cfg.snap_turn_deg = std::clamp(parse_float(val, cfg.snap_turn_deg), 15.0f, 90.0f);
+    } else if (k == "comfort_vignette") {
+        cfg.comfort_vignette = std::clamp(parse_float(val, cfg.comfort_vignette), 0.0f, 0.85f);
+    } else if (k == "left_handed") {
+        cfg.left_handed = parse_bool(val, cfg.left_handed);
+    } else if (k == "left_handed_swap_sticks") {
+        cfg.left_handed_swap_sticks = parse_bool(val, cfg.left_handed_swap_sticks);
+    } else if (k == "two_handed_grip") {
+        cfg.two_handed_grip = parse_bool(val, cfg.two_handed_grip);
+    } else if (k == "height_offset_m") {
+        cfg.height_offset_m = std::clamp(parse_float(val, cfg.height_offset_m), -0.60f, 0.60f);
+    } else if (k == "reticle_style") {
+        const std::string low = to_lower(trim(val));
+        if (low == "crosshair" || low == "dot") {
+            cfg.reticle_style = low;
+        }
+    } else if (k == "vr_melee_gesture") {
+        cfg.vr_melee_gesture = parse_bool(val, cfg.vr_melee_gesture);
+    } else if (k == "vr_cooling_gesture") {
+        cfg.vr_cooling_gesture = parse_bool(val, cfg.vr_cooling_gesture);
+    } else if (k == "dump_dir" && !val.empty()) {
+        cfg.dump_dir = val;
+    }
+}
+
+void apply_env_override(const char* env_name, const char* key, Config& cfg) {
+    char buf[512]{};
+    const DWORD n = GetEnvironmentVariableA(env_name, buf, sizeof(buf));
+    if (n > 0 && n < sizeof(buf)) {
+        apply_kv(key, buf, cfg);
+    }
+}
+
+}  // namespace
+
+void parse_ini(std::string_view content, Config& cfg) {
+    size_t pos = 0;
+    while (pos < content.size()) {
+        size_t nl = content.find('\n', pos);
+        if (nl == std::string_view::npos) {
+            nl = content.size();
+        }
+        std::string line = trim(content.substr(pos, nl - pos));
+        pos = nl + 1;
+
+        if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') {
+            continue;
+        }
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) {
+            continue;
+        }
+        std::string key = trim(std::string_view(line).substr(0, eq));
+        std::string val = trim(std::string_view(line).substr(eq + 1));
+        const size_t hash_pos = val.find('#');
+        if (hash_pos != std::string::npos) {
+            val = trim(std::string_view(val).substr(0, hash_pos));
+        }
+        apply_kv(key, val, cfg);
+    }
+}
+
+std::string format_default_ini(const Config& cfg) {
+    std::ostringstream oss;
+    oss << "# SWBF2015-VR by TalzorMod (swbfvr.ini)\n"
+        << "# Place beside starwarsbattlefront.exe\n\n"
+        << "[general]\n"
+        << "enabled = " << (cfg.enabled ? 1 : 0) << "\n"
+        << "theater = " << (cfg.theater ? 1 : 0) << "\n"
+        << "research = " << (cfg.research ? 1 : 0) << "\n"
+        << "virtual_gamepad = " << (cfg.virtual_gamepad ? 1 : 0) << "\n\n"
+        << "[theater]\n"
+        << "theater_width_m = " << cfg.theater_width_m << "\n"
+        << "theater_distance_m = " << cfg.theater_distance_m << "\n"
+        << "theater_height_m = " << cfg.theater_height_m << "\n\n"
+        << "[vr]\n"
+        << "vr_scale = " << cfg.vr_scale << "\n"
+        << "world_scale = " << cfg.world_scale << "\n"
+        << "ipd_scale = " << cfg.ipd_scale << "\n"
+        << "culling_fov = " << cfg.culling_fov << "\n"
+        << "auto_vr_clean = " << (cfg.auto_vr_clean ? 1 : 0) << "\n"
+        << "vr_delay = " << cfg.vr_delay << "\n"
+        << "stereo_delay = " << cfg.stereo_delay << "\n"
+        << "stereo_asym_fov = " << (cfg.stereo_asym_fov ? 1 : 0) << "\n"
+        << "head_aim = " << (cfg.head_aim ? 1 : 0) << "\n"
+        << "aim_mode = " << cfg.aim_mode << "\n"
+        << "hand_pitch_offset_deg = " << cfg.hand_pitch_offset_deg << "\n"
+        << "vr_res_scale = " << cfg.vr_res_scale << "\n"
+        << "vr_sharpen = " << cfg.vr_sharpen << "\n"
+        << "mono_taa = " << (cfg.mono_taa ? 1 : 0) << "\n"
+        << "sbs_res_scale = " << cfg.sbs_res_scale << "\n"
+        << "sbs_native_rt = " << (cfg.sbs_native_rt ? 1 : 0) << "\n"
+        << "sbs_aa_mode = " << cfg.sbs_aa_mode << "\n"
+        << "vr_hbao = " << (cfg.vr_hbao ? 1 : 0) << "\n"
+        << "vr_resample_mode = " << cfg.vr_resample_mode << "\n"
+        << "vr_taa_sharpness = " << cfg.vr_taa_sharpness << "\n"
+        << "vr_lod_scale = " << cfg.vr_lod_scale << "\n"
+        << "vr_mip_bias = " << cfg.vr_mip_bias << "\n"
+        << "vr_anisotropy = " << cfg.vr_anisotropy << "\n"
+        << "vr_reticle = " << (cfg.vr_reticle ? 1 : 0) << "\n"
+        << "reticle_scale = " << cfg.reticle_scale << "\n"
+        << "reticle_depth_m = " << cfg.reticle_depth_m << "\n"
+        << "auto_first_person = " << (cfg.auto_first_person ? 1 : 0) << "\n"
+        << "sbs_asym_fov = " << (cfg.sbs_asym_fov ? 1 : 0) << "\n"
+        << "haptic_scale = " << cfg.haptic_scale << "\n"
+        << "controller_shortcuts = " << (cfg.controller_shortcuts ? 1 : 0) << "\n"
+        << "vr_hud = " << (cfg.vr_hud ? 1 : 0) << "\n"
+        << "vr_hud_scale = " << cfg.vr_hud_scale << "\n"
+        << "vr_hud_depth_m = " << cfg.vr_hud_depth_m << "\n"
+        << "vr_hud_mask_center = " << (cfg.vr_hud_mask_center ? 1 : 0) << "\n"
+        << "vr_weapon_6dof = " << (cfg.vr_weapon_6dof ? 1 : 0) << "\n"
+        << "vr_weapon_y_offset = " << cfg.vr_weapon_y_offset << "\n"
+        << "turn_mode = " << cfg.turn_mode << "\n"
+        << "snap_turn_deg = " << cfg.snap_turn_deg << "\n"
+        << "comfort_vignette = " << cfg.comfort_vignette << "\n"
+        << "left_handed = " << (cfg.left_handed ? 1 : 0) << "\n"
+        << "left_handed_swap_sticks = " << (cfg.left_handed_swap_sticks ? 1 : 0) << "\n"
+        << "two_handed_grip = " << (cfg.two_handed_grip ? 1 : 0) << "\n"
+        << "height_offset_m = " << cfg.height_offset_m << "\n"
+        << "reticle_style = " << cfg.reticle_style << "\n"
+        << "vr_melee_gesture = " << (cfg.vr_melee_gesture ? 1 : 0) << "\n"
+        << "vr_cooling_gesture = " << (cfg.vr_cooling_gesture ? 1 : 0) << "\n\n"
+        << "[paths]\n"
+        << "dump_dir = " << cfg.dump_dir << "\n";
+    return oss.str();
+}
+
+Config load(const std::filesystem::path& ini_path) {
+    Config cfg{};
+    std::error_code ec;
+    if (std::filesystem::exists(ini_path, ec)) {
+        std::ifstream ifs(ini_path, std::ios::binary);
+        if (ifs) {
+            std::ostringstream ss;
+            ss << ifs.rdbuf();
+            parse_ini(ss.str(), cfg);
+        }
+    } else {
+        std::ofstream ofs(ini_path, std::ios::binary);
+        if (ofs) {
+            const std::string text = format_default_ini(cfg);
+            ofs.write(text.data(), static_cast<std::streamsize>(text.size()));
+        }
+    }
+
+    apply_env_override("SWBFVR_ENABLED", "enabled", cfg);
+    apply_env_override("SWBFVR_THEATER", "theater", cfg);
+    apply_env_override("SWBFVR_RESEARCH", "research", cfg);
+    apply_env_override("SWBFVR_VIRTUAL_GAMEPAD", "virtual_gamepad", cfg);
+    apply_env_override("SWBFVR_THEATER_WIDTH_M", "theater_width_m", cfg);
+    apply_env_override("SWBFVR_THEATER_DISTANCE_M", "theater_distance_m", cfg);
+    apply_env_override("SWBFVR_THEATER_HEIGHT_M", "theater_height_m", cfg);
+    apply_env_override("SWBFVR_VR_SCALE", "vr_scale", cfg);
+    apply_env_override("SWBFVR_WORLD_SCALE", "world_scale", cfg);
+    apply_env_override("SWBFVR_IPD_SCALE", "ipd_scale", cfg);
+    apply_env_override("SWBFVR_CULLING_FOV", "culling_fov", cfg);
+    apply_env_override("SWBFVR_AUTO_VR_CLEAN", "auto_vr_clean", cfg);
+    apply_env_override("SWBFVR_VR_DELAY", "vr_delay", cfg);
+    apply_env_override("SWBFVR_STEREO_DELAY", "stereo_delay", cfg);
+    apply_env_override("SWBFVR_STEREO_ASYM_FOV", "stereo_asym_fov", cfg);
+    apply_env_override("SWBFVR_HEAD_AIM", "head_aim", cfg);
+    apply_env_override("SWBFVR_AIM_MODE", "aim_mode", cfg);
+    apply_env_override("SWBFVR_HAND_PITCH_OFFSET_DEG", "hand_pitch_offset_deg", cfg);
+    apply_env_override("SWBFVR_VR_RES_SCALE", "vr_res_scale", cfg);
+    apply_env_override("SWBFVR_VR_SHARPEN", "vr_sharpen", cfg);
+    apply_env_override("SWBFVR_MONO_TAA", "mono_taa", cfg);
+    apply_env_override("SWBFVR_SBS_RES_SCALE", "sbs_res_scale", cfg);
+    apply_env_override("SWBFVR_SBS_NATIVE_RT", "sbs_native_rt", cfg);
+    apply_env_override("SWBFVR_SBS_AA_MODE", "sbs_aa_mode", cfg);
+    apply_env_override("SWBFVR_VR_HBAO", "vr_hbao", cfg);
+    apply_env_override("SWBFVR_VR_RESAMPLE_MODE", "vr_resample_mode", cfg);
+    apply_env_override("SWBFVR_VR_TAA_SHARPNESS", "vr_taa_sharpness", cfg);
+    apply_env_override("SWBFVR_VR_LOD_SCALE", "vr_lod_scale", cfg);
+    apply_env_override("SWBFVR_VR_MIP_BIAS", "vr_mip_bias", cfg);
+    apply_env_override("SWBFVR_VR_ANISOTROPY", "vr_anisotropy", cfg);
+    apply_env_override("SWBFVR_VR_RETICLE", "vr_reticle", cfg);
+    apply_env_override("SWBFVR_RETICLE_SCALE", "reticle_scale", cfg);
+    apply_env_override("SWBFVR_RETICLE_DEPTH_M", "reticle_depth_m", cfg);
+    apply_env_override("SWBFVR_AUTO_FIRST_PERSON", "auto_first_person", cfg);
+    apply_env_override("SWBFVR_SBS_ASYM_FOV", "sbs_asym_fov", cfg);
+    apply_env_override("SWBFVR_HAPTIC_SCALE", "haptic_scale", cfg);
+    apply_env_override("SWBFVR_CONTROLLER_SHORTCUTS", "controller_shortcuts", cfg);
+    apply_env_override("SWBFVR_VR_HUD", "vr_hud", cfg);
+    apply_env_override("SWBFVR_VR_HUD_SCALE", "vr_hud_scale", cfg);
+    apply_env_override("SWBFVR_VR_HUD_DEPTH_M", "vr_hud_depth_m", cfg);
+    apply_env_override("SWBFVR_VR_HUD_MASK_CENTER", "vr_hud_mask_center", cfg);
+    apply_env_override("SWBFVR_VR_WEAPON_6DOF", "vr_weapon_6dof", cfg);
+    apply_env_override("SWBFVR_VR_WEAPON_Y_OFFSET", "vr_weapon_y_offset", cfg);
+    apply_env_override("SWBFVR_TURN_MODE", "turn_mode", cfg);
+    apply_env_override("SWBFVR_SNAP_TURN_DEG", "snap_turn_deg", cfg);
+    apply_env_override("SWBFVR_COMFORT_VIGNETTE", "comfort_vignette", cfg);
+    apply_env_override("SWBFVR_LEFT_HANDED", "left_handed", cfg);
+    apply_env_override("SWBFVR_LEFT_HANDED_SWAP_STICKS", "left_handed_swap_sticks", cfg);
+    apply_env_override("SWBFVR_TWO_HANDED_GRIP", "two_handed_grip", cfg);
+    apply_env_override("SWBFVR_HEIGHT_OFFSET_M", "height_offset_m", cfg);
+    apply_env_override("SWBFVR_RETICLE_STYLE", "reticle_style", cfg);
+    apply_env_override("SWBFVR_VR_MELEE_GESTURE", "vr_melee_gesture", cfg);
+    apply_env_override("SWBFVR_VR_COOLING_GESTURE", "vr_cooling_gesture", cfg);
+    apply_env_override("SWBFVR_DUMP_DIR", "dump_dir", cfg);
+    return cfg;
+}
+
+bool save(const std::filesystem::path& ini_path, const Config& cfg) {
+    const std::string text = format_default_ini(cfg);
+    std::filesystem::path tmp_path = ini_path;
+    tmp_path += L".tmp";
+    {
+        std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!ofs) {
+            return false;
+        }
+        ofs.write(text.data(), static_cast<std::streamsize>(text.size()));
+        ofs.flush();
+        if (!ofs.good()) {
+            return false;
+        }
+    }
+    if (!MoveFileExW(tmp_path.c_str(), ini_path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        std::error_code ec;
+        std::filesystem::remove(tmp_path, ec);
+        return false;
+    }
+    return true;
+}
+
+}  // namespace swbfvr::config
