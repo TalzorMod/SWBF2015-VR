@@ -126,7 +126,28 @@ struct FirstPersonWeaponDelta {
     float base_z_offset = 0.0f;    // Local Z offset in T_base (negative pushes blaster forward)
     bool cancel_head_translation = true;
     bool apply_hand_6dof = false;
+    // When set, the weapon's grip stays on the hand at any pitch, and the weapon is turned by the difference
+    // between hand_orient (this frame) and the aim the game camera was built with (an earlier sample).
+    bool lock_grip_to_hand = false;
+    Quat hand_orient{};
+    float aim_pitch_rad = 0.0f;
+    Vec3 grip_offset{};            // Weapon-local metres: x right, y up, z forward
     bool left_handed = false;      // Mirror horizontal rest offset when holding blaster in left hand
+};
+
+// Speed-adaptive low-pass filter for a tracked controller: steadies a still hand, stays out of the way of a
+// moving one. level 0 = off.
+class PoseSmoother {
+public:
+    void reset() { primed_ = false; }
+    void update(Vec3& pos, Quat& orient, float dt_s, int level);
+
+private:
+    bool primed_ = false;
+    Vec3 pos_{};
+    Quat orient_{};
+    float speed_ = 0.0f;
+    float turn_rate_ = 0.0f;
 };
 
 // Compute the world-space 1P weapon camera transform (Frostbite LinearTransform, row-major, w=0 col)

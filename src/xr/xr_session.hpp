@@ -52,6 +52,7 @@ struct WeaponHandPose {
     bool is_hand_aim = false;
     bool left_handed = false;
     bool two_handed = false;
+    math::Vec3 grip_offset{};
 };
 
 using HeadAimQueryFn = std::function<HeadAimTracking()>;
@@ -150,6 +151,7 @@ public:
                               float& out_pitch_rad,
                               float& out_head_yaw_rad,
                               bool& out_hand_tracked) const;
+    void set_weapon_smoothing(int level);
     bool get_weapon_hand_pose(float hand_pitch_offset_deg,
                               WeaponHandPose& out_pose,
                               const HeadAimTracking* override_aim = nullptr) const;

@@ -398,6 +398,45 @@ bool compute_two_handed_aim_quat(const Vec3& primary_pos,
     return true;
 }
 
+void PoseSmoother::update(Vec3& pos, Quat& orient, float dt_s, int level) {
+    if (level <= 0 || !(dt_s > 0.0f) || dt_s > 0.1f) {
+        primed_ = false;
+    }
+    const Vec3 d{pos.x - pos_.x, pos.y - pos_.y, pos.z - pos_.z};
+    const float dist = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (!primed_ || dist > 0.5f) {
+        primed_ = level > 0;
+        pos_ = pos;
+        orient_ = orient;
+        speed_ = 0.0f;
+        turn_rate_ = 0.0f;
+        return;
+    }
+    constexpr float kTwoPi = 6.283185307f;
+    auto alpha = [dt_s](float cutoff_hz) { return 1.0f / (1.0f + 1.0f / (kTwoPi * cutoff_hz * dt_s)); };
+    struct Tune { float min_hz, per_mps, per_radps; };
+    constexpr Tune kTune[3] = {{5.0f, 60.0f, 16.0f}, {2.5f, 30.0f, 8.0f}, {1.2f, 15.0f, 4.0f}};
+    const Tune& tune = kTune[std::clamp(level, 1, 3) - 1];
+
+    Quat q = orient;
+    float dot = q.x * orient_.x + q.y * orient_.y + q.z * orient_.z + q.w * orient_.w;
+    if (dot < 0.0f) {
+        q = {-q.x, -q.y, -q.z, -q.w};
+        dot = -dot;
+    }
+    const float angle = 2.0f * std::acos(std::clamp(dot, 0.0f, 1.0f));
+    const float as = alpha(8.0f);
+    speed_ += as * (dist / dt_s - speed_);
+    turn_rate_ += as * (angle / dt_s - turn_rate_);
+    const float ap = alpha(tune.min_hz + tune.per_mps * speed_);
+    const float ar = alpha(tune.min_hz + tune.per_radps * turn_rate_);
+    pos_ = {pos_.x + ap * d.x, pos_.y + ap * d.y, pos_.z + ap * d.z};
+    orient_ = normalize({orient_.x + ar * (q.x - orient_.x), orient_.y + ar * (q.y - orient_.y),
+                         orient_.z + ar * (q.z - orient_.z), orient_.w + ar * (q.w - orient_.w)});
+    pos = pos_;
+    orient = orient_;
+}
+
 void compute_first_person_weapon_view_transform(const float base_transform[16],
                                                 const float eye_transform[16],
                                                 const FirstPersonWeaponDelta& delta,
@@ -442,7 +481,32 @@ void compute_first_person_weapon_view_transform(const float base_transform[16],
     }
 
     float roll = 0.0f;
-    if (delta.apply_hand_6dof) {
+    Quat local_rot{};
+    Vec3 grip_local{0.0f, 0.0f, 0.0f};
+    const bool locked = delta.apply_hand_6dof && delta.lock_grip_to_hand;
+    if (locked) {
+        const Quat inv_aim = conjugate(mul(quat_from_yaw_rad(delta.aim_yaw_rad), quat_from_pitch_rad(delta.aim_pitch_rad)));
+        const Vec3 rest{delta.left_handed ? -0.16f : 0.16f, -0.24f, -0.32f};
+        const Vec3 hand = rotate_vec3(inv_aim, delta.hand_offset_from_head);
+        const Vec3 reach{std::clamp((hand.x - rest.x) * ws, -0.70f, 0.70f),
+                         std::clamp((hand.y - rest.y) * ws, -0.70f, 0.70f),
+                         std::clamp((hand.z - rest.z) * ws, -0.60f, 0.60f)};
+        float hy = 0.0f, hp = 0.0f, hr = 0.0f;
+        extract_euler_yxz(delta.hand_orient, hy, hp, hr);
+        const float dy = std::clamp(wrap_angle_pi(hy - delta.aim_yaw_rad), -0.40f, 0.40f);
+        const float dp = std::clamp(hp - delta.aim_pitch_rad, -0.40f, 0.40f);
+        const Quat aim_to_hand = normalize(mul(inv_aim, mul(quat_from_yaw_rad(delta.aim_yaw_rad + dy),
+                                                            quat_from_pitch_rad(delta.aim_pitch_rad + dp))));
+        local_rot = normalize(mul(aim_to_hand, quat_from_roll_rad(std::clamp(hr, -1.35f, 1.35f))));
+        // The fixed grip-to-hand distance and the base offset belong to the hand's direction, not to the
+        // older aim direction, or the weapon would still wobble whenever the two differ.
+        const Vec3 fixed{0.15f - rest.x * ws, -0.18f - rest.y * ws + delta.base_y_offset,
+                         -0.32f - rest.z * ws + delta.base_z_offset};
+        const Vec3 turned = rotate_vec3(aim_to_hand, fixed);
+        grip_local = {reach.x + turned.x - fixed.x,
+                      reach.y + turned.y - fixed.y + delta.base_y_offset,
+                      reach.z + turned.z - fixed.z + delta.base_z_offset};
+    } else if (delta.apply_hand_6dof) {
         // Ergonomic natural hand rest offset relative to head center in horizontal aim-yaw frame.
         const Vec3 rest_offset{delta.left_handed ? -0.16f : 0.16f, -0.24f, -0.32f};
         const Vec3 hand_rel_h = rotate_vec3(inv_aim_yaw, delta.hand_offset_from_head);
@@ -466,8 +530,9 @@ void compute_first_person_weapon_view_transform(const float base_transform[16],
         };
         d_local = {dot3(d_world, right_g), dot3(d_world, up_g), dot3(d_world, back_g)};
     }
-    d_local.y += delta.base_y_offset;
-    d_local.z += delta.base_z_offset;
+    d_local.x += grip_local.x;
+    d_local.y += grip_local.y + (locked ? 0.0f : delta.base_y_offset);
+    d_local.z += grip_local.z + (locked ? 0.0f : delta.base_z_offset);
 
     // Grip-pivoted roll + translation inverse: T_delta^-1 = [R_z(-roll), g - (g + d_local) * R_z(-roll)]
     const float cr = std::cos(-roll);
@@ -486,6 +551,21 @@ void compute_first_person_weapon_view_transform(const float base_transform[16],
         0.0f, 0.0f, 1.0f, 0.0f,
         kGripPivot.x - gd_rot.x, kGripPivot.y - gd_rot.y, kGripPivot.z - gd_rot.z, 1.0f,
     };
+    if (locked) {
+        // Forward: v' = (v + offset - grip) * R + grip + d. Below is its inverse.
+        const Quat inv_rot = conjugate(local_rot);
+        const Vec3 ex = rotate_vec3(inv_rot, {1.0f, 0.0f, 0.0f});
+        const Vec3 ey = rotate_vec3(inv_rot, {0.0f, 1.0f, 0.0f});
+        const Vec3 ez = rotate_vec3(inv_rot, {0.0f, 0.0f, 1.0f});
+        const Vec3 t = rotate_vec3(inv_rot, gd);
+        const Vec3 off{delta.grip_offset.x * ws, delta.grip_offset.y * ws, -delta.grip_offset.z * ws};
+        inv_delta.m = {
+            ex.x, ex.y, ex.z, 0.0f,
+            ey.x, ey.y, ey.z, 0.0f,
+            ez.x, ez.y, ez.z, 0.0f,
+            kGripPivot.x - off.x - t.x, kGripPivot.y - off.y - t.y, kGripPivot.z - off.z - t.z, 1.0f,
+        };
+    }
 
     Mat4 m_base{};
     m_base.m = {

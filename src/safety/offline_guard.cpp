@@ -34,7 +34,8 @@ GuardStatus evaluate(bool allow_non_game) {
 
     const mem::ModuleInfo mod = mem::get_main_module_info();
     st.timestamp = mod.timestamp;
-    st.timestamp_matches = (mod.timestamp == SWBFVR_EXPECTED_PE_TIMESTAMP);
+    st.timestamp_matches = (mod.timestamp == SWBFVR_EXPECTED_PE_TIMESTAMP ||
+                             mod.timestamp == SWBFVR_EXPECTED_PE_TIMESTAMP_DEC2026);
 
     const std::string cmd = to_lower(GetCommandLineA() ? GetCommandLineA() : "");
     if (cmd.find("-online") != std::string::npos ||
@@ -57,8 +58,8 @@ GuardStatus evaluate(bool allow_non_game) {
 
     st.safe = true;
     st.reason = st.timestamp_matches
-        ? "OK: offline guard passed (exact build 1.0.7.64833)"
-        : "OK: offline guard passed (build timestamp differs, AOB mode)";
+        ? "OK: offline guard passed (supported build)"
+        : "OK: offline guard passed (unknown build, engine hooks stay off)";
     return st;
 }
 

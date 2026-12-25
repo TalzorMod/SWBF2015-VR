@@ -2,6 +2,26 @@
 
 All notable changes to **SWBF2015-VR** by **TalzorMod** are documented in this file.
 
+## [1.1.0] — Steam / EA Dec 2026 Build Support, Weapon Sync & Community Polish
+
+Big thanks to **LordBeardsteak** for contributing the December 2026 executable port, weapon synchronization / smoothing fixes, horizon lock, live grip offsets, thumbrest D-pad, and crash recorder, as well as **Ikaros**, **Notagameaddict**, and **dressler71** for community testing and feedback!
+
+### Multi-Build Support & Stability
+- **Steam & EA App December 2026 Build Support (`0x6B06E443`)**: Added automatic dual-build detection supporting both the original **Jan 2017 Ultimate Edition build (`0x586BB774`)** and the **Dec 2026 Denuvo-removed Steam / EA App build (`0x6B06E443`)**, including runtime code unpacking wait (`wait_for_game_code`), per-build prologue/call-target verification, and native per-eye render targets on both builds.
+- **Safe VR Mode Guard on Unsupported Builds**: Refuses switching out of Theater mode when engine hooks are inactive on an unknown executable build, avoiding broken split/stretched views.
+- **Crash Recorder (`swbfvr_crash.log`)**: Added a lightweight vectored exception observer recording registers, stack callers (supporting both Jan 2017 and Dec 2026 image ranges), and recent mod hook steps on fatal faults.
+
+### Aiming, Weapons & Controls
+- **Eliminated 6DOF Weapon Judder & Improved Hand-to-View Sync**:
+  - Locates controller aim poses together with head views in the frame-wait thread for the exact same `predictedDisplayTime`, snapshotting head + hands when each eye view is acquired (`shot_*`).
+  - Matches rendered camera transforms against an 8-entry aim update ring (`CameraAimScope` + `match_aim_record`, gated to live on-foot gameplay so vehicle/starfighter cameras never match stale on-foot history).
+  - Locks the 1P weapon grip cleanly to the current hand orientation even when the game's sim-thread aimer lags by a tick.
+- **Speed-Adaptive Weapon Smoothing (`weapon_smoothing`, 0–3, default `1` = Low)**: Steadies micro-jitter on a still hand while keeping fast motion responsive (`< 5 ms` lag at 1 m/s on Low).
+- **Live Weapon Grip Offsets (In-VR Menu & `swbfvr.ini`)**: Added live **Grip Left/Right**, **Grip Down/Up**, **Grip Back/Fwd** (`±30 cm` in `1 cm` steps), **Grip Angle** (`±45°`), and **Reset Grip** (`[ PRESS A ]` with confirmation toast).
+- **Horizon Lock (`horizon_lock = 1`)**: Ignores look-stick vertical pitch while on foot and sets aim pitch directly from headset/hand every update, eliminating vertical drift from stick input or recoil (starfighter/vehicle pitch remains unaffected).
+- **Controller D-Pad via Thumbrest / Menu (`thumbrest_dpad = 1`)**: Rest left thumb on the thumbrest (or hold Menu) and push the right stick for D-pad Up/Down/Left/Right (including quick flick Down for 1P/3P toggle). Automatically retries OpenXR Touch profiles without thumbrest bindings if a runtime rejects them.
+- **Valve Index Menu Fix**: Binds `Menu` on `/interaction_profiles/valve/index_controller` to **Left Trackpad Press** (`/user/hand/left/input/trackpad/force`, with fallback to `system/click`) so `Menu + R3` opens the In-VR menu without triggering the SteamVR Dashboard.
+
 ## [1.0.0] — Initial Public Release
 
 ### Core Native VR Rendering

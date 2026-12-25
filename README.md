@@ -1,24 +1,25 @@
-# SWBF2015-VR (`v1.0.0`) — by **TalzorMod**
+# SWBF2015-VR (`v1.1.0`) — by **TalzorMod**
 
 **Native DirectX 11 OpenXR VR Mod for *Star Wars Battlefront (2015) Ultimate Edition***
 
 > [Deutsche Anleitung / German README](README_DE.md) · Project by **[TalzorMod](https://github.com/TalzorMod)**
 
-SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native dual-eye 3D stereo VR**, **6DOF hand-aiming with tracked 1P blasters**, **two-handed virtual stock stabilization**, **floating 3D in-game HUD**, **controller haptics**, and an **in-headset quick-settings menu** to Frostbite 3's *Star Wars Battlefront (2015)* via **OpenXR** — no VorpX, no external injector, and no runtime dependencies.
+SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native dual-eye 3D stereo VR**, **6DOF hand-aiming with synchronized tracked 1P blasters**, **two-handed virtual stock stabilization**, **horizon lock**, **live weapon grip offsets**, **floating 3D in-game HUD**, **controller haptics**, and an **in-headset quick-settings menu** to Frostbite 3's *Star Wars Battlefront (2015)* via **OpenXR** — no VorpX, no external injector, and no runtime dependencies.
 
 > **IMPORTANT — OFFLINE ONLY (SKIRMISH & MISSIONS)**
-> This mod is strictly built for **offline single-player Skirmish and Missions**. It includes an offline safety guard that blocks online/multiplayer launch arguments and verifies the exact executable build (`1.0.7.64833`, PE timestamp `0x586BB774`). **Remove `dinput8.dll` before playing online multiplayer.**
+> This mod is strictly built for **offline single-player Skirmish and Missions**. It includes an offline safety guard that blocks online/multiplayer launch arguments and verifies supported `starwarsbattlefront.exe` builds — both the **December 2026 Steam / EA App build** (`0x6B06E443`) and the **original January 2017 Ultimate Edition build** (`0x586BB774`). **Remove `dinput8.dll` before playing online multiplayer.**
 
 ---
 
 ## Key Features
 
 - **True Native Dual-Eye Stereo 3D (`StereoSBS`) & 6DOF Mono (`Mono6DOF`)**: Hooks Frostbite's `WorldRenderModule::buildWorldViews` to render full-resolution per-eye D3D11 textures with asymmetric OpenXR eye FOVs, exact IPD, and rock-solid frame-matched camera tracking.
-- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, anti-aliasing, HBAO, eye resolution scale, snap-turn, comfort vignette, two-handed grip, left-handed mode, seated height offset, HUD, reticle style, gestures, and haptics live inside your headset — and save directly to `swbfvr.ini`.
+- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, anti-aliasing, HBAO, eye resolution scale, snap-turn, horizon lock, thumbrest D-pad, comfort vignette, live weapon grip offsets & angle, weapon smoothing, two-handed grip, left-handed mode, seated height offset, HUD, reticle style, gestures, and haptics live inside your headset — and save directly to `swbfvr.ini`.
 - **Decoupled 6DOF Hand-Aim & Head-Aim (`F11` or `Menu + X`)**:
-  - **Hand 6DOF (Cyan 3D reticle)**: Aim independently with your VR motion controller while your 1P blaster tracks hand position and wrist roll in true 3D stereo.
+  - **Hand 6DOF (Cyan 3D reticle)**: Aim independently with your VR motion controller while your 1P blaster stays locked to your hand with synchronized display-time tracking, adjustable grip offsets, and optional speed-adaptive smoothing.
   - **Head-Aim (Gold 3D reticle)**: Look-to-aim mode for relaxed seated or gamepad-style play.
   - **Two-Handed Grip ("Virtual Stock")**: Grip with your off-hand in front of the blaster (`10–65 cm`) in Hand-Aim mode to stabilize your barrel along both hands, with haptic confirmation and Star Card bumper protection.
+  - **Horizon Lock (On by default)**: Keeps view pitch locked to your head/hand while on foot so look-stick drift or recoil cannot tilt your horizon (flight pitch in starfighters stays untouched).
 - **Projective Sky & Cloud Fix**: Corrects Frostbite's `PhysicalSky` frustum corner rays for asymmetric VR lenses — zero lens distortion or sky drift.
 - **Crisp Frostbite VR Visuals**: Native **Frostbite SMAA 1x** (or independent **Per-Eye TAA**), **stereo-safe single-frame HBAO**, LOD boost (`1.35×`), sharper texture mip bias (`-0.32`), `16×` anisotropic filtering, and optional CAS sharpening.
 - **Real In-Game 2D HUD in 3D VR (`F7` or `Menu + Y`)**: Renders minimap, health, blaster cooling bar, Star Cards, objectives, and pause menus on a comfortable floating 3D stereo plane (`2.2 m`) while masking the flat center crosshair during live aiming.
@@ -29,7 +30,7 @@ SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native du
 
 ## Installation (No Installer Needed)
 
-1. Download **`SWBF2015-VR-v1.0.0-win64.zip`** from the [Releases](../../releases) page.
+1. Download **`SWBF2015-VR-v1.1.0-win64.zip`** from the [Releases](../../releases) page.
 2. Extract **`dinput8.dll`** and **`swbfvr.ini`** directly into your *Star Wars Battlefront (2015)* installation folder (right next to `starwarsbattlefront.exe`), e.g.:
    - Steam: `C:\Program Files (x86)\Steam\steamapps\common\STAR WARS Battlefront\`
    - EA App / Origin: `C:\Program Files\EA Games\STAR WARS Battlefront\`
@@ -68,7 +69,7 @@ Simply delete `dinput8.dll` (and optionally `swbfvr.ini` / `swbfvr.log`) from yo
 | `F11` | Toggle Aim Mode (**Head-Aim Gold** ↔ **Hand-Aim 6DOF Cyan**) |
 
 ### VR Motion Controller Shortcuts (No Keyboard Required)
-A quick tap on the left **Menu** button opens the game's normal **Pause Menu**. Holding **Menu** while tapping another button triggers VR shortcuts with haptic confirmation:
+A quick tap on the left **Menu** button (or **Left Trackpad Press** on Valve Index, avoiding SteamVR's reserved System button) opens the game's normal **Pause Menu**. Holding **Menu** while tapping another button triggers VR shortcuts with haptic confirmation:
 
 | Chord | Action |
 | --- | --- |
@@ -79,6 +80,7 @@ A quick tap on the left **Menu** button opens the game's normal **Pause Menu**. 
 | `Menu + X` (Square) | Toggle Aim Mode (**Head** ↔ **Hand 6DOF**) |
 | `Menu + Y` (Triangle) | Toggle **VR HUD** |
 | `Menu + L3` | Toggle **1st-Person / 3rd-Person** |
+| `Left Thumbrest (or hold Menu) + Right Stick` | **D-Pad** Up / Down / Left / Right (flick Down toggles **1P / 3P**) |
 
 ### Inside the In-VR Quick-Settings Menu (`F8` / `Menu + R3`)
 - **Thumbstick Up / Down**: Navigate items
@@ -92,8 +94,11 @@ A quick tap on the left **Menu** button opens the game's normal **Pause Menu**. 
 
 - **Game launches on monitor only / no headset image**: Check `swbfvr.log` in your game directory and verify your active OpenXR runtime (VDXR, Meta Link, SteamVR, or KRVR) is running before launching `starwarsbattlefront.exe`.
 - **Stutters on high refresh rates (e.g. 100 Hz / 120 Hz)**: Open the In-VR menu (`F8` / `Menu + R3`) and lower **Eye Scale** by `0.05` (e.g., `0.90 → 0.85`) or toggle **Stereo HBAO** off until FPS locks cleanly to your headset refresh rate.
-- **3rd-person view on spawn**: Set **Default View = 1st Person** inside Battlefront's Gameplay settings (or tap `F5` / `Menu + L3`). Note that Hero Battles are 3rd-person by game design.
-- **Build mismatch in `swbfvr.log`**: SWBF2015-VR targets *Star Wars Battlefront (2015) Ultimate Edition* (`Build 1.0.7.64833`, PE timestamp `0x586BB774`).
+- **3rd-person view on spawn**: Set **Default View = 1st Person** inside Battlefront's Gameplay settings (or tap `F5` / `Menu + L3` / Thumbrest + Right Stick Down). Note that Hero Battles are 3rd-person by game design.
+- **Respawning after death**: Press **`A`** (right controller) to spawn back in during offline Skirmish / Missions.
+- **Valve Index opens SteamVR menu on Menu + R3**: As of `v1.1.0`, the Valve Index profile maps **Menu** to **Left Trackpad Press** instead of the reserved System button. You can also always press **`F8`** on your keyboard.
+- **DLC Expansion Packs (Outer Rim, Bespin, Death Star, Scarif)**: By EA/DICE game design, SWBF2015's DLC expansion playlists are tied to online multiplayer and are not available in offline Skirmish.
+- **Build mismatch in `swbfvr.log`**: SWBF2015-VR supports both the **December 2026 Steam / EA App build** (`0x6B06E443`) and the **January 2017 Ultimate Edition build** (`0x586BB774`). If an unknown build is detected, VR modes stay safely disabled in Theater mode. If the game crashes, check `swbfvr_crash.log` in the game directory.
 
 ---
 
@@ -118,7 +123,8 @@ ctest --test-dir build --output-on-failure
 
 ---
 
-## License & Disclaimer
+## Credits, License & Disclaimer
 
 Created by **TalzorMod** and released under the [MIT License](LICENSE).  
+Special thanks to **LordBeardsteak** for contributing the December 2026 Steam/EA build port, weapon judder/sync fix, horizon lock, live grip offsets, thumbrest D-pad, and crash recorder, and to the Flat2VR Modding community for testing and feedback.  
 *Star Wars Battlefront* and *Frostbite* are trademarks of Electronic Arts Inc. and Lucasfilm Ltd. This is an unofficial, non-commercial, fan-made open-source project not affiliated with EA, DICE, or Disney/Lucasfilm.

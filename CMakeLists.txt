@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SWBF2015VR VERSION 1.0.0 LANGUAGES C CXX)
+project(SWBF2015VR VERSION 1.1.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "SWBF2015-VR requires a 64-bit (x64) build.")
@@ -59,6 +59,7 @@ endif()
 # --- Common library ----------------------------------------------------------
 add_library(swbfvr_common STATIC
     src/common/log.cpp
+    src/common/crash.cpp
     src/common/config.cpp
     src/common/mem.cpp
     src/common/math.cpp

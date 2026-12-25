@@ -1,9 +1,17 @@
 param(
-    [string]$Version = '1.0.0'
+    [string]$Version = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $verHeader = Get-Content -Raw (Join-Path $RepoRoot 'src\common\version.hpp')
+    if ($verHeader -match 'SWBFVR_VERSION_STRING\s+"([^"]+)"') {
+        $Version = $Matches[1]
+    } else {
+        throw "Could not parse SWBFVR_VERSION_STRING from src\common\version.hpp"
+    }
+}
 $DllSrc = Join-Path $RepoRoot 'build\dinput8.dll'
 
 if (-not (Test-Path $DllSrc)) {

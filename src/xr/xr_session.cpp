@@ -669,10 +669,21 @@ struct XrTheaterSession::Impl {
     XrView cam_latest_views[2]{{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
     math::Vec3 cam_head_pos{};
     math::Quat cam_head_orient{};
-    bool cam_hand_valid[2]{false, false};
-    math::Vec3 cam_hand_pos[2]{};
-    math::Quat cam_hand_orient[2]{};
-    float cam_hand_grip[2]{0.0f, 0.0f};
+    struct HandSet {
+        bool valid[2]{false, false};
+        math::Vec3 pos[2]{};
+        math::Quat orient[2]{};
+        float grip[2]{0.0f, 0.0f};
+    };
+    HandSet cam_hands{};
+    bool cam_hands_from_waiter = false;  // Hands located together with the head, for the same display time
+    // Head and hands exactly as used for the last acquired view, so the weapon is posed from the same instant.
+    bool shot_valid = false;
+    HandSet shot_hands{};
+    math::Vec3 shot_head_pos{};
+    std::atomic<int> weapon_smoothing_cfg{1};
+    math::PoseSmoother hand_smoother[2]{};  // Frame-wait thread only
+    XrTime smoother_time = 0;
     mutable bool has_last_valid_hand = false;
     mutable float last_valid_hand_yaw = 0.0f;
     mutable float last_valid_hand_pitch = 0.0f;
@@ -787,8 +798,30 @@ struct XrTheaterSession::Impl {
                     v_valid = true;
                 }
 
+                HandPose hands[2]{};
+                actions.locate_aim_poses(local_space, fs.predictedDisplayTime, hands);
+                const float hand_dt = (smoother_time > 0 && fs.predictedDisplayTime > smoother_time)
+                    ? static_cast<float>(static_cast<double>(fs.predictedDisplayTime - smoother_time) * 1e-9) : 0.0f;
+                smoother_time = fs.predictedDisplayTime;
+                const int smoothing = weapon_smoothing_cfg.load(std::memory_order_relaxed);
+                for (int h = 0; h < 2; ++h) {
+                    if (hands[h].valid) {
+                        hand_smoother[h].update(hands[h].position, hands[h].orientation, hand_dt, smoothing);
+                    } else {
+                        hand_smoother[h].reset();
+                    }
+                }
+
                 if (h_valid || v_valid) {
                     std::lock_guard<std::mutex> cl(cam_mutex);
+                    if (hands[0].valid || hands[1].valid || cam_hands_from_waiter) {
+                        cam_hands_from_waiter = true;
+                        for (int h = 0; h < 2; ++h) {
+                            cam_hands.valid[h] = hands[h].valid;
+                            cam_hands.pos[h] = hands[h].position;
+                            cam_hands.orient[h] = hands[h].orientation;
+                        }
+                    }
                     if (h_valid) {
                         cam_head_pos = h_pos;
                         cam_head_orient = h_ori;
@@ -982,7 +1015,8 @@ struct XrTheaterSession::Impl {
     }
 
     // Must be called with cam_mutex locked.
-    bool resolve_primary_hand_locked(float hand_pitch_offset_deg,
+    bool resolve_primary_hand_locked(const HandSet& hands,
+                                     float hand_pitch_offset_deg,
                                      math::Vec3& out_pos,
                                      math::Quat& out_orient,
                                      bool& out_two_handed,
@@ -992,19 +1026,19 @@ struct XrTheaterSession::Impl {
         const int support = 1 - primary;
         out_left_handed = lh;
         out_two_handed = false;
-        if (!cam_hand_valid[primary]) {
+        if (!hands.valid[primary]) {
             return false;
         }
-        out_pos = cam_hand_pos[primary];
-        math::Quat base_q = cam_hand_orient[primary];
+        out_pos = hands.pos[primary];
+        math::Quat base_q = hands.orient[primary];
 
         if (two_handed_grip_cfg.load(std::memory_order_relaxed) &&
-            cam_hand_valid[support] &&
-            cam_hand_grip[support] > 0.55f) {
+            hands.valid[support] &&
+            hands.grip[support] > 0.55f) {
             math::Quat two_q{};
             if (math::compute_two_handed_aim_quat(
-                    cam_hand_pos[primary], cam_hand_orient[primary],
-                    cam_hand_pos[support], two_q, 0.10f, 0.65f)) {
+                    hands.pos[primary], hands.orient[primary],
+                    hands.pos[support], two_q, 0.10f, 0.65f)) {
                 base_q = two_q;
                 out_two_handed = true;
             }
@@ -1894,18 +1928,19 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
         {
             std::lock_guard<std::mutex> cl(d.cam_mutex);
             for (int h = 0; h < 2; ++h) {
-                d.cam_hand_valid[h] = out_controllers.aim_poses[h].valid;
-                d.cam_hand_pos[h] = out_controllers.aim_poses[h].position;
-                d.cam_hand_orient[h] = out_controllers.aim_poses[h].orientation;
+                if (d.cam_hands_from_waiter) break;
+                d.cam_hands.valid[h] = out_controllers.aim_poses[h].valid;
+                d.cam_hands.pos[h] = out_controllers.aim_poses[h].position;
+                d.cam_hands.orient[h] = out_controllers.aim_poses[h].orientation;
             }
-            d.cam_hand_grip[0] = out_controllers.left_grip;
-            d.cam_hand_grip[1] = out_controllers.right_grip;
+            d.cam_hands.grip[0] = out_controllers.left_grip;
+            d.cam_hands.grip[1] = out_controllers.right_grip;
 
             math::Vec3 tmp_pos{};
             math::Quat tmp_ori{};
             bool two_h = false;
             bool left_h = false;
-            d.resolve_primary_hand_locked(0.0f, tmp_pos, tmp_ori, two_h, left_h);
+            d.resolve_primary_hand_locked(d.cam_hands, 0.0f, tmp_pos, tmp_ori, two_h, left_h);
             d.two_handed_active_state.store(two_h, std::memory_order_relaxed);
         }
         for (int h = 0; h < 2; ++h) {
@@ -1973,6 +2008,7 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                     d.pending_stereo_pairs.clear();
                     d.next_cam_eye = 0;
                     d.has_last_acquired = false;
+                    d.shot_valid = false;
                 }
                 d.prev_tick_mode = mode;
             }
@@ -1998,6 +2034,7 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                     d.pending_stereo_pairs.clear();
                     d.next_cam_eye = 0;
                     d.has_last_acquired = false;
+                    d.shot_valid = false;
                 }
                 MenuOverlayParams theater_menu{};
                 if (menu_ready) {
@@ -2628,6 +2665,9 @@ bool XrTheaterSession::acquire_eye_camera(bool advance_frame,
         }
     } else if (impl_->cam_mode == RenderMode::Mono6DOF) {
         pf.eye = 0;
+        impl_->shot_hands = impl_->cam_hands;
+        impl_->shot_head_pos = impl_->cam_head_pos;
+        impl_->shot_valid = true;
         make_mono_center_pose_and_fov(
             impl_->cam_head_pos, impl_->cam_head_orient, impl_->cam_latest_views,
             pf.pose, pf.fov);
@@ -2728,6 +2768,14 @@ bool XrTheaterSession::acquire_stereo_pair(EyeRenderTargetPose& out_left,
         impl_->cam_latest_views[1].pose, fov_r, impl_->cam_latest_views, impl_->cam_views_valid,
         eff_anchor, impl_->cam_anchor_yaw, impl_->cam_ipd_scale, true, head_aim);
 
+    impl_->shot_hands = impl_->cam_hands;
+    impl_->shot_head_pos = {
+        0.5f * (impl_->cam_latest_views[0].pose.position.x + impl_->cam_latest_views[1].pose.position.x),
+        0.5f * (impl_->cam_latest_views[0].pose.position.y + impl_->cam_latest_views[1].pose.position.y),
+        0.5f * (impl_->cam_latest_views[0].pose.position.z + impl_->cam_latest_views[1].pose.position.z),
+    };
+    impl_->shot_valid = true;
+
     PendingStereoPair psp{};
     psp.pose[0] = impl_->cam_latest_views[0].pose;
     psp.pose[1] = impl_->cam_latest_views[1].pose;
@@ -2784,7 +2832,7 @@ bool XrTheaterSession::get_latest_aim_euler(bool use_hand,
     math::Quat q_hand{};
     bool two_handed = false;
     bool left_handed = false;
-    if (impl_->resolve_primary_hand_locked(hand_pitch_offset_deg, hand_pos, q_hand, two_handed, left_handed)) {
+    if (impl_->resolve_primary_hand_locked(impl_->cam_hands, hand_pitch_offset_deg, hand_pos, q_hand, two_handed, left_handed)) {
         float hand_roll = 0.0f;
         math::extract_euler_yxz(q_hand, out_yaw_rad, out_pitch_rad, hand_roll);
         impl_->last_valid_hand_yaw = out_yaw_rad;
@@ -2816,20 +2864,12 @@ bool XrTheaterSession::get_weapon_hand_pose(float hand_pitch_offset_deg,
         return false;
     }
     out_pose.anchor_pos = impl_->effective_anchor(impl_->cam_anchor_pos);
-    if (impl_->cam_mode == RenderMode::StereoSBS) {
-        out_pose.head_pos = {
-            0.5f * (impl_->cam_latest_views[0].pose.position.x + impl_->cam_latest_views[1].pose.position.x),
-            0.5f * (impl_->cam_latest_views[0].pose.position.y + impl_->cam_latest_views[1].pose.position.y),
-            0.5f * (impl_->cam_latest_views[0].pose.position.z + impl_->cam_latest_views[1].pose.position.z),
-        };
-    } else {
-        out_pose.head_pos = impl_->cam_head_pos;
-    }
+    out_pose.head_pos = impl_->shot_valid ? impl_->shot_head_pos : impl_->cam_head_pos;
     out_pose.head_valid = true;
     out_pose.aim_yaw_rad = aim.live ? aim.applied_yaw : impl_->cam_anchor_yaw;
     out_pose.aim_pitch_rad = aim.live ? aim.applied_pitch : 0.0f;
     out_pose.is_hand_aim = aim.live && aim.is_hand;
-    if (!impl_->resolve_primary_hand_locked(hand_pitch_offset_deg,
+    if (!impl_->resolve_primary_hand_locked(impl_->shot_valid ? impl_->shot_hands : impl_->cam_hands, hand_pitch_offset_deg,
                                             out_pose.hand_pos, out_pose.hand_orient,
                                             out_pose.two_handed, out_pose.left_handed)) {
         out_pose.valid = false;
@@ -2837,6 +2877,14 @@ bool XrTheaterSession::get_weapon_hand_pose(float hand_pitch_offset_deg,
     }
     out_pose.valid = true;
     return true;
+}
+
+void XrTheaterSession::set_weapon_smoothing(int level) {
+    Impl& d = ensure_impl();
+    const int v = std::clamp(level, 0, 3);
+    if (d.weapon_smoothing_cfg.exchange(v, std::memory_order_relaxed) != v) {
+        log::write("xr: weapon_smoothing -> %d", v);
+    }
 }
 
 void XrTheaterSession::set_vr_delay(int delay_frames) {
@@ -3162,13 +3210,13 @@ XrStatusSnapshot XrTheaterSession::status() const {
         const bool is_sbs = (impl_->cam_mode == RenderMode::StereoSBS);
         snap.pending_queue_depth = static_cast<uint32_t>(
             is_sbs ? impl_->pending_stereo_pairs.size() : impl_->pending_frames.size());
-        snap.left_hand_valid = impl_->cam_hand_valid[0];
-        snap.right_hand_valid = impl_->cam_hand_valid[1];
+        snap.left_hand_valid = impl_->cam_hands.valid[0];
+        snap.right_hand_valid = impl_->cam_hands.valid[1];
         const int pri = impl_->left_handed_cfg.load(std::memory_order_relaxed) ? 0 : 1;
-        if (impl_->cam_hand_valid[pri]) {
+        if (impl_->cam_hands.valid[pri]) {
             constexpr float kRadToDeg = 57.2957795f;
             float hy = 0.0f, hp = 0.0f, hr = 0.0f;
-            math::extract_euler_yxz(impl_->cam_hand_orient[pri], hy, hp, hr);
+            math::extract_euler_yxz(impl_->cam_hands.orient[pri], hy, hp, hr);
             snap.right_hand_euler_deg[0] = hy * kRadToDeg;
             snap.right_hand_euler_deg[1] = hp * kRadToDeg;
         }

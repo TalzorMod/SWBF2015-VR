@@ -41,10 +41,34 @@ const char* aim_mode_name(AimMode m);
 bool install_aim_hook(AimPoseProvider provider);
 void remove_aim_hook();
 void set_head_aim_active(bool active);
+// Horizon lock: the aimer's pitch is set to the head/hand pitch every update instead of following its
+// changes, so stick, mouse or recoil can't leave the view tilted.
+void set_horizon_lock(bool enabled);
+float next_aim_pitch(float current, float source, float source_delta, bool delta_valid, float sign, bool locked);
 void request_aim_recenter();
 void add_snap_turn_yaw(float openxr_yaw_delta_rad);
 void set_head_aim_signs(float yaw_sign, float pitch_sign);
 HeadAimState get_head_aim_state();
+
+// One aimer update: the angles written to the game and the head/hand angles they came from.
+struct AimRecord {
+    float game_yaw = 0.0f;
+    float game_pitch = 0.0f;
+    float applied_yaw = 0.0f;
+    float applied_pitch = 0.0f;
+};
+enum class AimMatch { None, Newest, Older, Between };
+// Finds which update (records[0] = newest) a game camera with these angles was built from.
+AimMatch match_aim_record(const AimRecord* records, size_t count, float cam_yaw, float cam_pitch, AimRecord& out);
+// While alive, get_head_aim_state() on this thread reports the aim matching `game_transform`.
+class CameraAimScope {
+public:
+    explicit CameraAimScope(const float game_transform[16]);
+    ~CameraAimScope();
+    CameraAimScope(const CameraAimScope&) = delete;
+    CameraAimScope& operator=(const CameraAimScope&) = delete;
+};
+std::string format_aim_sync();
 std::string format_aim_status();
 
 }  // namespace swbfvr::hooks

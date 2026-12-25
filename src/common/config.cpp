@@ -172,6 +172,18 @@ void apply_kv(const std::string& key, const std::string& val, Config& cfg) {
         cfg.left_handed = parse_bool(val, cfg.left_handed);
     } else if (k == "left_handed_swap_sticks") {
         cfg.left_handed_swap_sticks = parse_bool(val, cfg.left_handed_swap_sticks);
+    } else if (k == "thumbrest_dpad") {
+        cfg.thumbrest_dpad = parse_bool(val, cfg.thumbrest_dpad);
+    } else if (k == "horizon_lock") {
+        cfg.horizon_lock = parse_bool(val, cfg.horizon_lock);
+    } else if (k == "grip_right_m") {
+        cfg.grip_right_m = std::clamp(parse_float(val, cfg.grip_right_m), -0.30f, 0.30f);
+    } else if (k == "grip_up_m") {
+        cfg.grip_up_m = std::clamp(parse_float(val, cfg.grip_up_m), -0.30f, 0.30f);
+    } else if (k == "grip_forward_m") {
+        cfg.grip_forward_m = std::clamp(parse_float(val, cfg.grip_forward_m), -0.30f, 0.30f);
+    } else if (k == "weapon_smoothing") {
+        cfg.weapon_smoothing = static_cast<int>(std::clamp(parse_float(val, static_cast<float>(cfg.weapon_smoothing)), 0.0f, 3.0f));
     } else if (k == "two_handed_grip") {
         cfg.two_handed_grip = parse_bool(val, cfg.two_handed_grip);
     } else if (k == "height_offset_m") {
@@ -282,6 +294,12 @@ std::string format_default_ini(const Config& cfg) {
         << "comfort_vignette = " << cfg.comfort_vignette << "\n"
         << "left_handed = " << (cfg.left_handed ? 1 : 0) << "\n"
         << "left_handed_swap_sticks = " << (cfg.left_handed_swap_sticks ? 1 : 0) << "\n"
+        << "thumbrest_dpad = " << (cfg.thumbrest_dpad ? 1 : 0) << "\n"
+        << "horizon_lock = " << (cfg.horizon_lock ? 1 : 0) << "\n"
+        << "grip_right_m = " << cfg.grip_right_m << "\n"
+        << "grip_up_m = " << cfg.grip_up_m << "\n"
+        << "grip_forward_m = " << cfg.grip_forward_m << "\n"
+        << "weapon_smoothing = " << cfg.weapon_smoothing << "\n"
         << "two_handed_grip = " << (cfg.two_handed_grip ? 1 : 0) << "\n"
         << "height_offset_m = " << cfg.height_offset_m << "\n"
         << "reticle_style = " << cfg.reticle_style << "\n"

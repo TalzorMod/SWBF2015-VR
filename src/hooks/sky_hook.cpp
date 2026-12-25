@@ -1,5 +1,6 @@
 #include "hooks/sky_hook.hpp"
 
+#include "common/crash.hpp"
 #include "common/log.hpp"
 #include "common/math.hpp"
 #include "common/mem.hpp"
@@ -142,6 +143,12 @@ bool ensure_ctx_vtable_hook(uintptr_t ctx,
         return false;
     }
 
+    crash::Scope crash_scope(crash::Step::VtableHook);
+    {
+        std::string bytes = mem::hex_peek(fn_addr, 32);
+        for (char& ch : bytes) if (ch == '\n') ch = ' ';
+        log::write("sky_hook: hooking %s at 0x%llX: %s", label, static_cast<unsigned long long>(fn_addr), bytes.c_str());
+    }
     void* target = reinterpret_cast<void*>(fn_addr);
     if (MH_CreateHook(target, detour_fn, reinterpret_cast<void**>(&out_orig)) != MH_OK ||
         MH_EnableHook(target) != MH_OK) {
@@ -158,13 +165,13 @@ bool ensure_ctx_vtable_hook(uintptr_t ctx,
 template <size_t N>
 bool install_static_hook(uintptr_t addr,
                          const uint8_t (&expected_prologue)[N],
+                         const char* expected_dec2026,
                          void* detour_fn,
                          void*& out_target,
                          void** out_orig,
                          bool& out_installed,
                          const char* label) {
-    uint8_t actual[N]{};
-    if (!mem::safe_read(addr, actual, N) || std::memcmp(actual, expected_prologue, N) != 0) {
+    if (!engine::code_matches(addr, expected_prologue, N, expected_dec2026)) {
         log::write("sky_hook: prologue mismatch for %s at 0x%llX",
                    label, static_cast<unsigned long long>(addr));
         return false;
@@ -194,6 +201,7 @@ void remove_one_hook(void*& target, bool& installed) {
 }
 
 void detour_build_sky_quad(uintptr_t a1, uintptr_t frustum, uintptr_t a3, uintptr_t rv, float* out_verts) {
+    crash::Scope crash_scope(crash::Step::SkyQuad);
     g_orig_build_sky_quad(a1, frustum, a3, rv, out_verts);
     g_sky_quad_calls.fetch_add(1, std::memory_order_relaxed);
 
@@ -225,6 +233,7 @@ void detour_set_compute_shader(uintptr_t ctx, uint32_t shader_hash, uint32_t var
     if (tl_aerial_ctx.active &&
         tl_aerial_ctx.ctx == ctx &&
         shader_hash == engine::offsets::kAerialPerspShaderHash) {
+        crash::Scope crash_scope(crash::Step::SetComputeShader);
         tl_aerial_ctx.active = false;
         const uintptr_t self = tl_aerial_ctx.self;
         math::Vec3 bl{}, br{}, tr{}, tl{};
@@ -252,6 +261,7 @@ void detour_aerial_persp(uintptr_t self,
                          uintptr_t a5,
                          float a6,
                          uintptr_t frustum) {
+    crash::Scope crash_scope(crash::Step::AerialPersp);
     g_aerial_calls.fetch_add(1, std::memory_order_relaxed);
 
     ScopeActiveReset<AerialFixScope> guard{tl_aerial_ctx};
@@ -285,6 +295,7 @@ void detour_draw_immediate_quad(uintptr_t ctx, uintptr_t draw_desc) {
             prim_type == 3u &&
             vcount == 6u &&
             vdata != 0) {
+            crash::Scope crash_scope(crash::Step::DrawQuad);
             tl_eyevec_ctx.active = false;
             math::Vec3 bl{}, br{}, tr{}, tl{};
             float ratio = 1.0f;
@@ -308,6 +319,7 @@ void detour_draw_immediate_quad(uintptr_t ctx, uintptr_t draw_desc) {
 }
 
 void detour_screen_quad_eye_vec(uintptr_t screen_renderer, uintptr_t frustum) {
+    crash::Scope crash_scope(crash::Step::EyeVec);
     g_eyevec_calls.fetch_add(1, std::memory_order_relaxed);
 
     ScopeActiveReset<EyeVecScope> guard{tl_eyevec_ctx};
@@ -334,9 +346,8 @@ void detour_screen_quad_eye_vec(uintptr_t screen_renderer, uintptr_t frustum) {
 
 bool install_sky_hook() {
     const auto mod = mem::get_main_module_info();
-    if (mod.base != 0x140000000ull || mod.timestamp != engine::offsets::kBuildTimestamp) {
-        log::write("sky_hook: skipped (build ts=0x%08X != 0x%08X)",
-                   mod.timestamp, engine::offsets::kBuildTimestamp);
+    if (!engine::is_supported_build()) {
+        log::write("sky_hook: skipped (unsupported build ts=0x%08X)", mod.timestamp);
         return false;
     }
 
@@ -351,6 +362,7 @@ bool install_sky_hook() {
         install_static_hook(
             engine::offsets::kBuildSkyQuadFn,
             kSkyQuadPrologue,
+            "48 89 5C 24 08 55 48 8B EC 48 83 EC 40 41 80 B9 20 01 00 00 00",
             reinterpret_cast<void*>(&detour_build_sky_quad),
             g_sky_quad_target,
             reinterpret_cast<void**>(&g_orig_build_sky_quad),
@@ -366,6 +378,7 @@ bool install_sky_hook() {
         install_static_hook(
             engine::offsets::kPhysicalSkyAerialPerspFn,
             kAerialPrologue,
+            "48 8B C4 55 56 48 8D 68 D8 48 81 EC 18 01 00 00 48 89 58 08",
             reinterpret_cast<void*>(&detour_aerial_persp),
             g_aerial_target,
             reinterpret_cast<void**>(&g_orig_aerial_persp),
@@ -381,6 +394,7 @@ bool install_sky_hook() {
         install_static_hook(
             engine::offsets::kScreenQuadEyeVecFn,
             kEyeVecPrologue,
+            "48 8B C4 48 89 58 10 48 89 78 18 55 48 8D 6C 24 80 48 81 EC 80 01 00 00",
             reinterpret_cast<void*>(&detour_screen_quad_eye_vec),
             g_eyevec_target,
             reinterpret_cast<void**>(&g_orig_screen_quad_eye_vec),

@@ -50,12 +50,12 @@ bool create_action(XrInstance instance,
     return xr_ok(instance, xrCreateAction(set, &info, out_action), name);
 }
 
-void suggest_profile(XrInstance instance,
+bool suggest_profile(XrInstance instance,
                      const char* profile_str,
                      const std::vector<std::pair<XrAction, const char*>>& pairs) {
     XrPath profile = XR_NULL_PATH;
     if (XR_FAILED(xrStringToPath(instance, profile_str, &profile))) {
-        return;
+        return false;
     }
     std::vector<XrActionSuggestedBinding> bindings;
     bindings.reserve(pairs.size());
@@ -66,7 +66,7 @@ void suggest_profile(XrInstance instance,
         }
     }
     if (bindings.empty()) {
-        return;
+        return false;
     }
     XrInteractionProfileSuggestedBinding suggested{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
     suggested.interactionProfile = profile;
@@ -80,6 +80,7 @@ void suggest_profile(XrInstance instance,
         log::write("xr_actions: profile %s skipped (XrResult %d)",
                    profile_str, static_cast<int>(r));
     }
+    return XR_SUCCEEDED(r);
 }
 
 }  // namespace
@@ -110,6 +111,7 @@ XINPUT_GAMEPAD map_to_xinput(const ControllerState& state, const XInputMappingOp
 
     const float lt = opts.left_handed_triggers ? state.right_trigger : state.left_trigger;
     const float rt = opts.left_handed_triggers ? state.left_trigger : state.right_trigger;
+    gp.wButtons |= state.dpad;
     gp.bLeftTrigger = to_trigger_byte(lt);
     gp.bRightTrigger = to_trigger_byte(rt);
 
@@ -120,7 +122,7 @@ XINPUT_GAMEPAD map_to_xinput(const ControllerState& state, const XInputMappingOp
     gp.sThumbLX = to_stick_axis(lx);
     gp.sThumbLY = to_stick_axis(ly);
     gp.sThumbRX = to_stick_axis(rx);
-    gp.sThumbRY = to_stick_axis(ry);
+    gp.sThumbRY = opts.lock_look_pitch ? static_cast<SHORT>(0) : to_stick_axis(ry);
     return gp;
 }
 
@@ -270,6 +272,45 @@ GestureResult PhysicalGestureDetector::update(const ControllerState& state,
     }
 
     return res;
+}
+
+void StickDpadProcessor::reset() {
+    owned_ = false;
+    dir_ = 0;
+}
+
+uint16_t StickDpadProcessor::process(ControllerState& state, bool enabled, bool swap_sticks) {
+    state.dpad = 0;
+    if (!enabled || !state.active) {
+        reset();
+        return 0;
+    }
+    constexpr float kPress = 0.60f;
+    constexpr float kRelease = 0.35f;
+    float& sx = swap_sticks ? state.move_x : state.look_x;
+    float& sy = swap_sticks ? state.move_y : state.look_y;
+    const bool modifier = state.menu || state.thumbrest[swap_sticks ? 1 : 0];
+    const float ax = std::fabs(sx), ay = std::fabs(sy);
+    const float mag = std::max(ax, ay);
+
+    // A stick that is already turning the view keeps turning it until it is let go.
+    if (mag < kRelease) {
+        owned_ = modifier;
+        dir_ = 0;
+    }
+    uint16_t pressed = 0;
+    if (owned_) {
+        // A direction stays down until the stick recenters, even if the thumb slips off the rest.
+        if (dir_ == 0 && modifier && mag >= kPress) {
+            dir_ = (ay >= ax) ? (sy > 0.0f ? XINPUT_GAMEPAD_DPAD_UP : XINPUT_GAMEPAD_DPAD_DOWN)
+                              : (sx > 0.0f ? XINPUT_GAMEPAD_DPAD_RIGHT : XINPUT_GAMEPAD_DPAD_LEFT);
+            pressed = dir_;
+        }
+        sx = 0.0f;
+        sy = 0.0f;
+        state.dpad = dir_;
+    }
+    return pressed;
 }
 
 void ControllerShortcutProcessor::reset() {
@@ -439,6 +480,8 @@ bool ControllerActions::create(XrInstance instance, XrSession session) {
         create_action(instance, action_set_, "left_stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &left_stick_click_) &&
         create_action(instance, action_set_, "right_stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &right_stick_click_) &&
         create_action(instance, action_set_, "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &menu_) &&
+        create_action(instance, action_set_, "left_thumbrest", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &thumbrest_[0]) &&
+        create_action(instance, action_set_, "right_thumbrest", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &thumbrest_[1]) &&
         create_action(instance, action_set_, "aim_pose", XR_ACTION_TYPE_POSE_INPUT, 2, hand_paths_, &aim_pose_) &&
         create_action(instance, action_set_, "grip_pose", XR_ACTION_TYPE_POSE_INPUT, 2, hand_paths_, &grip_pose_) &&
         create_action(instance, action_set_, "haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT, 2, hand_paths_, &haptic_);
@@ -470,10 +513,19 @@ bool ControllerActions::create(XrInstance instance, XrSession session) {
         {haptic_, "/user/hand/left/output/haptic"},
         {haptic_, "/user/hand/right/output/haptic"},
     };
-    suggest_profile(instance, "/interaction_profiles/oculus/touch_controller", touch_bindings);
+    auto rest_bindings = touch_bindings;
+    rest_bindings.push_back({thumbrest_[0], "/user/hand/left/input/thumbrest/touch"});
+    rest_bindings.push_back({thumbrest_[1], "/user/hand/right/input/thumbrest/touch"});
+    // One unknown path makes the runtime reject a whole profile, so retry without the thumbrests.
+    auto suggest_touch = [&](const char* profile) {
+        if (!suggest_profile(instance, profile, rest_bindings)) {
+            suggest_profile(instance, profile, touch_bindings);
+        }
+    };
+    suggest_touch("/interaction_profiles/oculus/touch_controller");
     // Meta Quest 3 / 3S Touch Plus & Quest Pro Touch Pro (gracefully skipped if runtime uses Touch fallback)
-    suggest_profile(instance, "/interaction_profiles/meta/touch_controller_plus", touch_bindings);
-    suggest_profile(instance, "/interaction_profiles/facebook/touch_controller_pro", touch_bindings);
+    suggest_touch("/interaction_profiles/meta/touch_controller_plus");
+    suggest_touch("/interaction_profiles/facebook/touch_controller_pro");
     // Pico 4 / Pico 4 Ultra controllers
     suggest_profile(instance, "/interaction_profiles/bytedance/pico4_controller", touch_bindings);
     // HP Reverb G2 Mixed Reality controllers
@@ -523,8 +575,9 @@ bool ControllerActions::create(XrInstance instance, XrSession session) {
         {haptic_, "/user/hand/right/output/haptic"},
     });
 
-    // Valve Index Controller profile
-    suggest_profile(instance, "/interaction_profiles/valve/index_controller", {
+    // Valve Index Controller profile: prefer Left Trackpad Press for Menu so SteamVR's reserved
+    // System button does not hijack Menu+R3 / VR shortcuts; fall back to system/click if unsupported.
+    const std::vector<std::pair<XrAction, const char*>> index_base = {
         {move_, "/user/hand/left/input/thumbstick"},
         {look_, "/user/hand/right/input/thumbstick"},
         {left_trigger_, "/user/hand/left/input/trigger/value"},
@@ -537,14 +590,20 @@ bool ControllerActions::create(XrInstance instance, XrSession session) {
         {y_, "/user/hand/left/input/b/click"},
         {left_stick_click_, "/user/hand/left/input/thumbstick/click"},
         {right_stick_click_, "/user/hand/right/input/thumbstick/click"},
-        {menu_, "/user/hand/left/input/system/click"},
         {aim_pose_, "/user/hand/left/input/aim/pose"},
         {aim_pose_, "/user/hand/right/input/aim/pose"},
         {grip_pose_, "/user/hand/left/input/grip/pose"},
         {grip_pose_, "/user/hand/right/input/grip/pose"},
         {haptic_, "/user/hand/left/output/haptic"},
         {haptic_, "/user/hand/right/output/haptic"},
-    });
+    };
+    auto index_trackpad = index_base;
+    index_trackpad.push_back({menu_, "/user/hand/left/input/trackpad/force"});
+    if (!suggest_profile(instance, "/interaction_profiles/valve/index_controller", index_trackpad)) {
+        auto index_fallback = index_base;
+        index_fallback.push_back({menu_, "/user/hand/left/input/system/click"});
+        suggest_profile(instance, "/interaction_profiles/valve/index_controller", index_fallback);
+    }
 
     // Khronos Simple Controller fallback
     suggest_profile(instance, "/interaction_profiles/khr/simple_controller", {
@@ -705,6 +764,17 @@ void ControllerActions::poll(XrSession session,
     any_active |= read_bool(left_stick_click_, out_state.left_stick_click);
     any_active |= read_bool(right_stick_click_, out_state.right_stick_click);
     any_active |= read_bool(menu_, out_state.menu);
+    const bool rest_l = read_bool(thumbrest_[0], out_state.thumbrest[0]);
+    const bool rest_r = read_bool(thumbrest_[1], out_state.thumbrest[1]);
+    out_state.thumbrest_supported = rest_l || rest_r;
+    if (any_active && !thumbrest_logged_) {
+        thumbrest_logged_ = true;
+        log::write("xr_actions: thumbrest input left=%d right=%d", rest_l ? 1 : 0, rest_r ? 1 : 0);
+    }
+    if ((out_state.thumbrest[0] || out_state.thumbrest[1]) && !thumbrest_touch_logged_) {
+        thumbrest_touch_logged_ = true;
+        log::write("xr_actions: first thumbrest touch seen (%s)", out_state.thumbrest[0] ? "left" : "right");
+    }
 
     // Hysteresis latch for grip-as-bumper.
     left_grip_latched_ = left_grip_latched_ ? (out_state.left_grip > 0.35f) : (out_state.left_grip > 0.65f);
@@ -733,6 +803,22 @@ void ControllerActions::poll(XrSession session,
     }
 
     out_state.active = any_active;
+}
+
+void ControllerActions::locate_aim_poses(XrSpace base_space, XrTime time, HandPose out[2]) const {
+    for (int i = 0; i < 2; ++i) {
+        out[i] = HandPose{};
+        if (aim_spaces_[i] == XR_NULL_HANDLE || base_space == XR_NULL_HANDLE || time <= 0) continue;
+        XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
+        if (XR_SUCCEEDED(xrLocateSpace(aim_spaces_[i], base_space, time, &loc)) &&
+            (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
+            (loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
+            out[i].valid = true;
+            out[i].position = {loc.pose.position.x, loc.pose.position.y, loc.pose.position.z};
+            out[i].orientation = {loc.pose.orientation.x, loc.pose.orientation.y,
+                                  loc.pose.orientation.z, loc.pose.orientation.w};
+        }
+    }
 }
 
 }  // namespace swbfvr::xr

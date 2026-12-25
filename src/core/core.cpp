@@ -1,6 +1,7 @@
 #include "core/core.hpp"
 
 #include "common/config.hpp"
+#include "common/crash.hpp"
 #include "common/log.hpp"
 #include "common/math.hpp"
 #include "common/mem.hpp"
@@ -73,6 +74,7 @@ uint64_t g_last_vignette_ms = 0;
 uint64_t g_snap_vignette_until_ms = 0;
 std::atomic<bool> g_logged_cam_state{false};
 xr::ControllerShortcutProcessor g_shortcuts;
+xr::StickDpadProcessor g_stick_dpad;
 xr::SnapTurnProcessor g_snap_turn;
 xr::PhysicalGestureDetector g_gestures;
 xr::VrMenu g_vr_menu;
@@ -160,6 +162,10 @@ void log_aim_diag(const char* tag, xr::RenderMode mode, const xr::XrStatusSnapsh
 }
 
 void switch_mode(xr::RenderMode next_mode) {
+    if (next_mode != xr::RenderMode::Theater && !engine::is_supported_build()) {
+        log::write("core: %s refused, engine hooks are off for this game build", mode_name(next_mode));
+        return;
+    }
     const xr::RenderMode prev = static_cast<xr::RenderMode>(g_render_mode.load(std::memory_order_relaxed));
     if (prev != xr::RenderMode::Theater && prev != next_mode) {
         const auto xr_st = g_xr.status();
@@ -167,7 +173,7 @@ void switch_mode(xr::RenderMode next_mode) {
         const int active_delay = (prev == xr::RenderMode::StereoAER) ? xr_st.stereo_delay : xr_st.vr_delay;
         const std::string sbs_extra =
             (prev == xr::RenderMode::StereoSBS || prev == xr::RenderMode::Mono6DOF)
-                ? (" | " + hooks::format_sbs_status() + " | " + hooks::format_sky_status())
+                ? (" | " + hooks::format_aim_sync() + " | " + hooks::format_sbs_status() + " | " + hooks::format_sky_status())
                 : std::string();
         log::write("core: leave %s -> fps=%.1f frame=%.2fms (game=%.2f wait=%.2f blit=%.2f end=%.2f dxgi=%.2f) max=%.1fms(g=%.1f) spikes(>16=%u,>25=%u) period=%.2fms q=%u(drop=%llu miss=%llu) delay=%d eye=%ux%u%s",
                    mode_name(prev), xr_st.avg_fps, xr_st.avg_frame_ms,
@@ -428,6 +434,26 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
             log::write("menu: snap_turn_deg -> %.0f", next_deg);
             break;
         }
+        case xr::VrMenuItemId::HorizonLock: {
+            bool en = false;
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                g_cfg.horizon_lock = !g_cfg.horizon_lock;
+                en = g_cfg.horizon_lock;
+            }
+            log::write("menu: horizon_lock -> %d", en ? 1 : 0);
+            break;
+        }
+        case xr::VrMenuItemId::ThumbrestDpad: {
+            bool en = false;
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                g_cfg.thumbrest_dpad = !g_cfg.thumbrest_dpad;
+                en = g_cfg.thumbrest_dpad;
+            }
+            log::write("menu: thumbrest_dpad -> %d", en ? 1 : 0);
+            break;
+        }
         case xr::VrMenuItemId::ComfortVignette: {
             constexpr float kLevels[6] = {0.0f, 0.20f, 0.35f, 0.50f, 0.65f, 0.80f};
             float next_v = 0.0f;
@@ -443,6 +469,38 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
                 g_cfg.comfort_vignette = next_v;
             }
             log::write("menu: comfort_vignette -> %.2f", next_v);
+            break;
+        }
+        case xr::VrMenuItemId::GripRight:
+        case xr::VrMenuItemId::GripUp:
+        case xr::VrMenuItemId::GripForward:
+        case xr::VrMenuItemId::GripAngle:
+        case xr::VrMenuItemId::GripReset: {
+            config::Config c{};
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                auto step = [dir](float& m) { m = std::clamp(std::round(m * 100.0f + dir) / 100.0f, -0.30f, 0.30f); };
+                if (act.item == xr::VrMenuItemId::GripRight) step(g_cfg.grip_right_m);
+                else if (act.item == xr::VrMenuItemId::GripUp) step(g_cfg.grip_up_m);
+                else if (act.item == xr::VrMenuItemId::GripForward) step(g_cfg.grip_forward_m);
+                else if (act.item == xr::VrMenuItemId::GripAngle) {
+                    g_cfg.hand_pitch_offset_deg = std::clamp(std::round(g_cfg.hand_pitch_offset_deg) + dir, -45.0f, 45.0f);
+                } else {
+                    g_cfg.grip_right_m = g_cfg.grip_up_m = g_cfg.grip_forward_m = 0.0f;
+                    g_cfg.hand_pitch_offset_deg = 0.0f;
+                }
+                c = g_cfg;
+            }
+            if (act.item == xr::VrMenuItemId::GripReset) {
+                g_vr_menu.set_toast("GRIP OFFSETS RESET", now_ms);
+            }
+            log::write("menu: grip -> right=%.2f up=%.2f fwd=%.2f angle=%.0f", c.grip_right_m, c.grip_up_m,
+                       c.grip_forward_m, c.hand_pitch_offset_deg);
+            break;
+        }
+        case xr::VrMenuItemId::WeaponSmoothing: {
+            std::lock_guard<std::mutex> lock(g_cfg_mutex);
+            g_cfg.weapon_smoothing = (g_cfg.weapon_smoothing + dir + 4) % 4;
             break;
         }
         case xr::VrMenuItemId::TwoHandedGrip: {
@@ -1599,6 +1657,7 @@ std::string handle_pipe_command(const std::string& raw_cmd) {
 }
 
 void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    crash::Scope crash_scope(crash::Step::Present);
     engine::tick_deferred_rt_releases();
 
     const uint64_t now_ms = GetTickCount64();
@@ -1732,6 +1791,8 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
     }
 
     hooks::set_virtual_gamepad_enabled(cfg_copy.virtual_gamepad);
+    hooks::set_horizon_lock(cfg_copy.horizon_lock);
+    g_xr.set_weapon_smoothing(cfg_copy.weapon_smoothing);
 
     if (mode != xr::RenderMode::Theater && (hooks::get_present_count() % 60u) == 0u) {
         engine::enforce_resolution_scale(target_rs);
@@ -1808,7 +1869,7 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
             const auto spikes = g_xr.consume_perf_window_stats();
             const std::string sbs_extra =
                 (mode == xr::RenderMode::StereoSBS || mode == xr::RenderMode::Mono6DOF)
-                    ? (" | " + hooks::format_sbs_status())
+                    ? (" | " + hooks::format_aim_sync() + " | " + hooks::format_sbs_status())
                     : std::string();
             log::write("core: perf[%s] fps=%.1f frame=%.2fms (game=%.2f wait=%.2f blit=%.2f end=%.2f dxgi=%.2f) max=%.1fms(g=%.1f) spikes(>16=%u,>25=%u) period=%.2fms q=%u(drop=%llu miss=%llu) eye=%ux%u aa=%s hbao=%d aim_live=%d%s",
                        mode_name(mode), xr_st.avg_fps, xr_st.avg_frame_ms,
@@ -1854,8 +1915,23 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
                         cfg_copy.theater_width_m, cfg_copy.theater_distance_m, cfg_copy.theater_height_m,
                         cfg_copy.vr_scale, cfg_copy.ipd_scale, cfg_copy.vr_sharpen, ctrl,
                         pass_native_eyes ? native_eye_ptrs : nullptr, !ui_visible)) {
+        const uint16_t dpad_press = g_stick_dpad.process(
+            ctrl, cfg_copy.thumbrest_dpad && !g_vr_menu.is_open(),
+            cfg_copy.left_handed && cfg_copy.left_handed_swap_sticks);
         const xr::ShortcutResult sc_res = g_shortcuts.process(
             ctrl, now_ms, cfg_copy.controller_shortcuts);
+        if (dpad_press != 0) {
+            g_shortcuts.mark_menu_used();
+            hooks::trigger_haptic_pulse(3, 0.35f, 40);
+            if (dpad_press == XINPUT_GAMEPAD_DPAD_DOWN && hooks::get_head_aim_state().live) {
+                trigger_toggle_first_person("pad:DPad-Down");  // A quick flick is held long enough to register
+            } else {
+                log::write("core: pad:DPad %s", dpad_press == XINPUT_GAMEPAD_DPAD_UP     ? "up"
+                                                : dpad_press == XINPUT_GAMEPAD_DPAD_DOWN ? "down"
+                                                : dpad_press == XINPUT_GAMEPAD_DPAD_LEFT ? "left"
+                                                                                         : "right");
+            }
+        }
         if (sc_res.emit_menu_start_pulse && !g_vr_menu.is_open()) {
             hooks::pulse_virtual_buttons(XINPUT_GAMEPAD_START, 140);
         }
@@ -1941,6 +2017,7 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
             xr::XInputMappingOptions map_opts{};
             map_opts.left_handed_triggers = cfg_copy.left_handed;
             map_opts.left_handed_swap_sticks = cfg_copy.left_handed && cfg_copy.left_handed_swap_sticks;
+            map_opts.lock_look_pitch = in_vr_gameplay && cfg_copy.horizon_lock;
             map_opts.suppress_left_grip = two_hand_now && !cfg_copy.left_handed;
             map_opts.suppress_right_grip = two_hand_now && cfg_copy.left_handed;
             hooks::set_virtual_gamepad_options(map_opts);
@@ -2052,6 +2129,8 @@ void start() {
     g_xr.set_vr_hud_mask_center(loaded.vr_hud_mask_center);
     hooks::set_weapon_6dof_enabled(loaded.vr_weapon_6dof);
     hooks::set_weapon_y_offset(loaded.vr_weapon_y_offset);
+    hooks::set_horizon_lock(loaded.horizon_lock);
+    g_xr.set_weapon_smoothing(loaded.weapon_smoothing);
     {
         xr::XInputMappingOptions init_opts{};
         init_opts.left_handed_triggers = loaded.left_handed;
@@ -2079,6 +2158,10 @@ void start() {
                loaded.world_scale, loaded.ipd_scale, loaded.culling_fov,
                loaded.vr_delay, loaded.stereo_delay, loaded.stereo_asym_fov ? "asym" : "sym");
 
+    log::write("config: horizon_lock=%d thumbrest_dpad=%d weapon_smoothing=%d grip=(%.2f,%.2f,%.2f)",
+               loaded.horizon_lock ? 1 : 0, loaded.thumbrest_dpad ? 1 : 0, loaded.weapon_smoothing,
+               loaded.grip_right_m, loaded.grip_up_m, loaded.grip_forward_m);
+
     if (!loaded.enabled) {
         log::write("core: disabled by swbfvr.ini");
         return;
@@ -2090,6 +2173,7 @@ void start() {
     if (!guard.safe) {
         return;
     }
+    crash::install(exe_dir / "swbfvr_crash.log");
 
     const mem::ModuleInfo mod = mem::get_main_module_info();
     if (auto xp = mem::find_section(mod, ".xpdata")) {
@@ -2111,18 +2195,23 @@ void start() {
 
     hooks::install_present_hook(on_present, on_resize, on_post_present);
     hooks::install_xinput_hook();
+    engine::wait_for_game_code(60000);
     hooks::install_camera_hook(provide_camera_pose);
     hooks::install_stereo_sbs_hook(provide_stereo_pair);
     hooks::set_weapon_6dof_provider([](const xr::HeadAimTracking* matched_aim,
                                        xr::WeaponHandPose& out_hand,
                                        float& out_world_scale) {
         float pitch_off = 0.0f;
+        math::Vec3 grip{};
         {
             std::lock_guard<std::mutex> lock(g_cfg_mutex);
             pitch_off = g_cfg.hand_pitch_offset_deg;
             out_world_scale = g_cfg.world_scale;
+            grip = {g_cfg.grip_right_m, g_cfg.grip_up_m, g_cfg.grip_forward_m};
         }
-        return g_xr.get_weapon_hand_pose(pitch_off, out_hand, matched_aim);
+        const bool ok = g_xr.get_weapon_hand_pose(pitch_off, out_hand, matched_aim);
+        out_hand.grip_offset = grip;
+        return ok;
     });
     hooks::install_sky_hook();
     hooks::install_aim_hook([](hooks::AimSourceSample& out_sample) {

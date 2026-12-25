@@ -8,29 +8,33 @@ namespace swbfvr::engine {
 
 namespace offsets {
 
-inline constexpr uint32_t kBuildTimestamp = 0x586BB774u;
+inline constexpr uint32_t kBuildTimestamp = 0x586BB774u;         // 1.0.7.64833 (Jan 2017, Denuvo)
+inline constexpr uint32_t kBuildTimestampDec2026 = 0x6B06E443u;  // Dec 2026 update (Denuvo removed)
 
-inline constexpr uintptr_t kSettingsManagerPtr = 0x142A4EA00ull;
-inline constexpr uintptr_t kSettingsGetObjectFn = 0x143363EE0ull;
-inline constexpr uintptr_t kGameRendererPtr = 0x142C390E8ull;
-inline constexpr uintptr_t kDxRendererPtr = 0x142C39020ull;
-inline constexpr uintptr_t kDx11RendererPtr = 0x142C3A600ull;
-inline constexpr uintptr_t kDx11DepthFormatFlagAddr = 0x1427B6A9Cull;
-inline constexpr uintptr_t kRenderViewUpdateFn = 0x143E443C0ull;
-inline constexpr uintptr_t kAimAssistUpdateFn = 0x1442F1B50ull;
-inline constexpr uintptr_t kBuildWorldViewsFn = 0x143B5D0C0ull;
-inline constexpr uintptr_t kWorldViewDescCopyFn = 0x143B490C0ull;
-inline constexpr uintptr_t kCreateTextureFn = 0x143ED6E40ull;
-inline constexpr uintptr_t kRenderTargetViewDescCtorFn = 0x143E371E0ull;
-inline constexpr uintptr_t kCreateRenderTargetViewFn = 0x143EF8250ull;
-inline constexpr uintptr_t kBuildSkyQuadFn = 0x14401F0E0ull;
-inline constexpr uintptr_t kPhysicalSkyAerialPerspFn = 0x144021F70ull;
-inline constexpr uintptr_t kScreenQuadEyeVecFn = 0x143EB2560ull;
-inline constexpr uintptr_t kScreenQuadEyeVecNameAddr = 0x142139038ull;
-inline constexpr uintptr_t kSetupFirstPersonRenderViewFn = 0x1442DBDE0ull;
-inline constexpr uintptr_t kSetupFirstPersonRenderViewBaseFn = 0x143B5DDA0ull;
-inline constexpr uintptr_t kRvSetTransformFn = 0x143E42CF0ull;
-inline constexpr uintptr_t kRvSetViewportOffsetFn = 0x143E42DB0ull;
+// Defaults below are the Jan 2017 addresses. engine::detect_build() rewrites them once at startup,
+// before any hook is installed, when the Dec 2026 executable is running.
+
+inline uintptr_t kSettingsManagerPtr = 0x142A4EA00ull;
+inline uintptr_t kSettingsGetObjectFn = 0x143363EE0ull;
+inline uintptr_t kGameRendererPtr = 0x142C390E8ull;
+inline uintptr_t kDxRendererPtr = 0x142C39020ull;
+inline uintptr_t kDx11RendererPtr = 0x142C3A600ull;
+inline uintptr_t kDx11DepthFormatFlagAddr = 0x1427B6A9Cull;
+inline uintptr_t kRenderViewUpdateFn = 0x143E443C0ull;
+inline uintptr_t kAimAssistUpdateFn = 0x1442F1B50ull;
+inline uintptr_t kBuildWorldViewsFn = 0x143B5D0C0ull;
+inline uintptr_t kWorldViewDescCopyFn = 0x143B490C0ull;
+inline uintptr_t kCreateTextureFn = 0x143ED6E40ull;
+inline uintptr_t kRenderTargetViewDescCtorFn = 0x143E371E0ull;
+inline uintptr_t kCreateRenderTargetViewFn = 0x143EF8250ull;
+inline uintptr_t kBuildSkyQuadFn = 0x14401F0E0ull;
+inline uintptr_t kPhysicalSkyAerialPerspFn = 0x144021F70ull;
+inline uintptr_t kScreenQuadEyeVecFn = 0x143EB2560ull;
+inline uintptr_t kScreenQuadEyeVecNameAddr = 0x142139038ull;
+inline uintptr_t kSetupFirstPersonRenderViewFn = 0x1442DBDE0ull;
+inline uintptr_t kSetupFirstPersonRenderViewBaseFn = 0x143B5DDA0ull;
+inline uintptr_t kRvSetTransformFn = 0x143E42CF0ull;
+inline uintptr_t kRvSetViewportOffsetFn = 0x143E42DB0ull;
 inline constexpr uint32_t kAerialPerspShaderHash = 0xF7360720u;
 inline constexpr size_t kGrViewParamsCount = 0x0054;
 
@@ -122,17 +126,17 @@ inline constexpr size_t kRvViewProjection = 0x0470;
 inline constexpr size_t kRvViewProjectionTranspose = 0x04B0;
 inline constexpr size_t kRvViewProjectionInverse = 0x04F0;
 
-inline constexpr uintptr_t kGameRenderSettingsPtr = 0x14281C858ull;
-inline constexpr uintptr_t kWorldRenderSettingsPtr = 0x142AEF508ull;
-inline constexpr uintptr_t kUISettingsPtr = 0x14281C8E0ull;
+inline uintptr_t kGameRenderSettingsPtr = 0x14281C858ull;
+inline uintptr_t kWorldRenderSettingsPtr = 0x142AEF508ull;
+inline uintptr_t kUISettingsPtr = 0x14281C8E0ull;
 
-inline constexpr uintptr_t kCiGameRenderSettings = 0x142FE8D30ull;
-inline constexpr uintptr_t kCiWorldRenderSettings = 0x142FF6220ull;
-inline constexpr uintptr_t kCiGlobalPostProcessSettings = 0x142FE82B0ull;
-inline constexpr uintptr_t kCiMeshSettings = 0x142FE8670ull;
-inline constexpr uintptr_t kCiShaderSystemSettings = 0x142FE7EF0ull;
-inline constexpr uintptr_t kCiUISettings = 0x142FD47D0ull;
-inline constexpr uintptr_t kCiVRSettings = 0x14300F9D0ull;
+inline uintptr_t kCiGameRenderSettings = 0x142FE8D30ull;
+inline uintptr_t kCiWorldRenderSettings = 0x142FF6220ull;
+inline uintptr_t kCiGlobalPostProcessSettings = 0x142FE82B0ull;
+inline uintptr_t kCiMeshSettings = 0x142FE8670ull;
+inline uintptr_t kCiShaderSystemSettings = 0x142FE7EF0ull;
+inline uintptr_t kCiUISettings = 0x142FD47D0ull;
+inline uintptr_t kCiVRSettings = 0x14300F9D0ull;
 
 // GameRenderSettings fields
 inline constexpr size_t kGrsResolutionScale = 0x0014;
@@ -220,6 +224,16 @@ inline constexpr uint32_t kDynamicAoSsao = 0u;
 inline constexpr uint32_t kDynamicAoHbao = 1u;
 
 }  // namespace offsets
+
+// Picks the address table for the running executable. Call once, before anything else in engine::.
+bool detect_build();
+// Waits until the game's code is readable and matches the table. Until it returns true,
+// is_supported_build() is false and no game function is hooked or called.
+bool wait_for_game_code(uint32_t timeout_ms);
+bool is_supported_build();
+bool is_dec2026_build();
+// Compares code with `legacy` bytes (Jan 2017) or the `modern` pattern (Dec 2026, "??" = any byte).
+bool code_matches(uintptr_t addr, const uint8_t* legacy, size_t legacy_len, const char* modern);
 
 struct VrQualityConfig {
     uint32_t aa_mode = offsets::kAaModeSmaa1x;

@@ -48,6 +48,9 @@ struct ControllerState {
     bool left_stick_click = false;
     bool right_stick_click = false;
     bool menu = false;
+    bool thumbrest[2]{false, false};  // Left, right thumb touching the rest pad
+    bool thumbrest_supported = false;
+    uint16_t dpad = 0;                // XINPUT_GAMEPAD_DPAD_* bits from StickDpadProcessor
 
     std::array<HandPose, 2> aim_poses{};
     std::array<HandPose, 2> grip_poses{};
@@ -58,6 +61,7 @@ struct XInputMappingOptions {
     bool left_handed_swap_sticks = false;
     bool suppress_left_grip = false;
     bool suppress_right_grip = false;
+    bool lock_look_pitch = false;  // Drop the look stick's vertical axis
 };
 
 XINPUT_GAMEPAD map_to_xinput(const ControllerState& state);
@@ -106,9 +110,24 @@ private:
     uint64_t last_cooling_ms_ = 0;
 };
 
+// Turns the look stick into a D-pad while the other thumb is on its rest pad or Menu is held.
+class StickDpadProcessor {
+public:
+    void reset();
+    // Sets state.dpad and hides the stick from the game while it is in use.
+    // Returns the direction bit on the frame it is first pressed, otherwise 0.
+    uint16_t process(ControllerState& state, bool enabled, bool swap_sticks);
+
+private:
+    bool owned_ = false;   // The stick belongs to the D-pad until it returns to center
+    uint16_t dir_ = 0;
+};
+
 class ControllerShortcutProcessor {
 public:
     void reset();
+    // Call when the held Menu button was used for something else, so releasing it does not open the pause menu.
+    void mark_menu_used() { menu_chord_used_ = menu_chord_used_ || menu_holding_; }
     ShortcutResult process(ControllerState& state, uint64_t now_ms, bool enabled);
 
 private:
@@ -134,6 +153,8 @@ public:
     bool create(XrInstance instance, XrSession session);
     void destroy();
     void poll(XrSession session, XrSpace base_space, XrTime predicted_time, ControllerState& out_state);
+    // Aim poses only, for the frame being predicted. Safe to call from the frame-wait thread.
+    void locate_aim_poses(XrSpace base_space, XrTime time, HandPose out[2]) const;
     void apply_haptics(XrSession session, float left_amp, float right_amp);
     void stop_haptics(XrSession session);
 
@@ -154,6 +175,9 @@ private:
     XrAction left_stick_click_ = XR_NULL_HANDLE;
     XrAction right_stick_click_ = XR_NULL_HANDLE;
     XrAction menu_ = XR_NULL_HANDLE;
+    XrAction thumbrest_[2]{XR_NULL_HANDLE, XR_NULL_HANDLE};
+    bool thumbrest_logged_ = false;
+    bool thumbrest_touch_logged_ = false;
     XrAction aim_pose_ = XR_NULL_HANDLE;
     XrAction grip_pose_ = XR_NULL_HANDLE;
     XrAction haptic_ = XR_NULL_HANDLE;

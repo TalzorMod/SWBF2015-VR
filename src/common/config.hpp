@@ -55,6 +55,12 @@ struct Config {
     float comfort_vignette = 0.0f;            // Dynamic locomotion/turn vignette (0.0..0.85, 0=off)
     bool left_handed = false;                 // Left controller primary 6DOF aim & firing trigger
     bool left_handed_swap_sticks = false;     // Also swap left/right thumbsticks in left-handed mode
+    bool thumbrest_dpad = true;               // Left thumbrest (or held Menu) + right stick acts as the D-pad
+    bool horizon_lock = true;                 // Pitch follows the headset/hand only; look stick up/down is ignored on foot
+    float grip_right_m = 0.0f;               // Hand-Aim: weapon position in your hand (-0.30..0.30 m, + = right)
+    float grip_up_m = 0.0f;                  // + = up
+    float grip_forward_m = 0.0f;             // + = forward
+    int weapon_smoothing = 1;                // Controller jitter filter: 0=off 1=low 2=medium 3=high
     bool two_handed_grip = true;              // Off-hand virtual stock stabilization in Hand-Aim
     float height_offset_m = 0.0f;             // Seated/standing vertical eye offset (-0.60..+0.60 m)
     std::string reticle_style = "crosshair";  // "crosshair" | "dot"

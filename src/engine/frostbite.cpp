@@ -1,14 +1,17 @@
 #include "engine/frostbite.hpp"
 
+#include "common/crash.hpp"
 #include "common/log.hpp"
 #include "common/mem.hpp"
 
 #include <windows.h>
 #include <d3d11.h>
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <sstream>
@@ -100,12 +103,95 @@ std::string to_lower_copy(std::string s) {
     return s;
 }
 
+enum class GameBuild { Unknown, Jan2017, Dec2026 };
+std::atomic<GameBuild> g_build{GameBuild::Unknown};
+std::atomic<bool> g_code_verified{false};
+
 bool is_exact_build() {
-    static const bool kExact = []() {
-        const auto mod = mem::get_main_module_info();
-        return mod.base == 0x140000000ull && mod.timestamp == offsets::kBuildTimestamp;
-    }();
-    return kExact;
+    return g_code_verified.load(std::memory_order_acquire);
+}
+
+void use_dec2026_addresses() {
+    using namespace offsets;
+    // Data: same layout as Jan 2017, moved down by one page.
+    for (uintptr_t* p : {&kSettingsManagerPtr, &kGameRendererPtr, &kDxRendererPtr, &kDx11RendererPtr,
+                         &kDx11DepthFormatFlagAddr, &kGameRenderSettingsPtr, &kWorldRenderSettingsPtr,
+                         &kUISettingsPtr, &kCiGameRenderSettings, &kCiWorldRenderSettings,
+                         &kCiGlobalPostProcessSettings, &kCiMeshSettings, &kCiShaderSystemSettings,
+                         &kCiUISettings, &kCiVRSettings}) {
+        *p -= 0x1000;
+    }
+    // "screenRenderQuadPlusEyeVecTex2d"
+    kScreenQuadEyeVecNameAddr = 0x142138008ull;
+    // Code
+    kSettingsGetObjectFn = 0x1402025A0ull;
+    kRenderViewUpdateFn = 0x140C30750ull;
+    kAimAssistUpdateFn = 0x1410893D0ull;
+    kBuildWorldViewsFn = 0x140984790ull;
+    kWorldViewDescCopyFn = 0x140970F10ull;
+    kCreateTextureFn = 0x140CBF370ull;
+    kRenderTargetViewDescCtorFn = 0x140C23D30ull;
+    kCreateRenderTargetViewFn = 0x140CDF0B0ull;
+    kBuildSkyQuadFn = 0x140DE53B0ull;
+    kPhysicalSkyAerialPerspFn = 0x140DE81D0ull;
+    kScreenQuadEyeVecFn = 0x140C9BB10ull;
+    kSetupFirstPersonRenderViewFn = 0x141074D00ull;
+    kSetupFirstPersonRenderViewBaseFn = 0x140985430ull;
+    kRvSetTransformFn = 0x140C2F150ull;
+    kRvSetViewportOffsetFn = 0x140C2F200ull;
+}
+
+bool pattern_at(uintptr_t addr, const char* pattern) {
+    for (const char* p = pattern; *p;) {
+        if (*p == ' ') { ++p; continue; }
+        if (*p == '?') { p += 2; ++addr; continue; }
+        const char tmp[3] = {p[0], p[1], 0};
+        uint8_t got = 0;
+        if (!mem::safe_read(addr, &got, 1) ||
+            got != static_cast<uint8_t>(std::strtoul(tmp, nullptr, 16))) {
+            return false;
+        }
+        p += 2;
+        ++addr;
+    }
+    return true;
+}
+
+// Target of a 5-byte E8 call / E9 jump, or 0.
+uintptr_t branch_target(uintptr_t at, uint8_t opcode) {
+    uint8_t b[5]{};
+    if (!mem::safe_read(at, b, sizeof(b)) || b[0] != opcode) {
+        return 0;
+    }
+    int32_t rel = 0;
+    std::memcpy(&rel, b + 1, sizeof(rel));
+    return at + 5 + static_cast<intptr_t>(rel);
+}
+
+bool verify_dec2026_code() {
+    using namespace offsets;
+    struct Check { const char* name; uintptr_t addr; const char* pattern; };
+    const Check checks[] = {
+        {"buildWorldViews", kBuildWorldViewsFn, "40 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 80 68 FF FF B8 80 98 00 00"},
+        {"getSettingsObject", kSettingsGetObjectFn, "E9 3B FF FF FF"},
+        {"RenderView::update", kRenderViewUpdateFn, "48 89 5C 24 08 57 48 83 EC 20 8B C2 8B FA 48 8B D9 23 81 30 01 00 00"},
+        {"WorldViewDesc::copy", kWorldViewDescCopyFn, "48 89 5C 24 08 57 48 83 EC 20 48 8B 02 48 8B DA 48 8B F9 48 89 01"},
+        {"RenderView::setTransform", kRvSetTransformFn, "0F 28 52 30 0F 28 42 20 0F 28 4A 10"},
+        {"RenderView::setViewportOffset", kRvSetViewportOffsetFn, "F3 0F 10 02 0F 2E 81 90 00 00 00"},
+    };
+    for (const Check& c : checks) {
+        if (!pattern_at(c.addr, c.pattern)) {
+            return false;
+        }
+    }
+    // buildWorldViews itself must call the helpers this mod calls, and setupFirstPerson must end in
+    // a jump to its base implementation.
+    return branch_target(kBuildWorldViewsFn + 0x9F, 0xE8) == kSettingsGetObjectFn &&
+           branch_target(kBuildWorldViewsFn + 0x513, 0xE8) == kRenderViewUpdateFn &&
+           branch_target(kBuildWorldViewsFn + 0x667, 0xE8) == kWorldViewDescCopyFn &&
+           branch_target(kSetupFirstPersonRenderViewFn + 0x135, 0xE8) == kRvSetTransformFn &&
+           branch_target(kSetupFirstPersonRenderViewFn + 0x15A, 0xE8) == kRvSetViewportOffsetFn &&
+           branch_target(kSetupFirstPersonRenderViewFn + 0x1AB, 0xE9) == kSetupFirstPersonRenderViewBaseFn;
 }
 
 bool is_projection_like4x4(const float m[16]) {
@@ -126,6 +212,62 @@ bool is_projection_like4x4(const float m[16]) {
 }
 
 }  // namespace
+
+bool detect_build() {
+    static const bool kKnown = []() {
+        const auto mod = mem::get_main_module_info();
+        if (mod.base != 0x140000000ull) {
+            return false;
+        }
+        if (mod.timestamp == offsets::kBuildTimestamp) {
+            g_build.store(GameBuild::Jan2017);
+            return true;
+        }
+        if (mod.timestamp == offsets::kBuildTimestampDec2026) {
+            use_dec2026_addresses();
+            g_build.store(GameBuild::Dec2026);
+            return true;
+        }
+        return false;
+    }();
+    return kKnown;
+}
+
+bool wait_for_game_code(uint32_t timeout_ms) {
+    if (!detect_build()) {
+        log::write("engine: unknown game build, engine hooks stay off");
+        return false;
+    }
+    if (g_build.load() == GameBuild::Jan2017) {
+        g_code_verified.store(true, std::memory_order_release);
+        return true;
+    }
+    const uint64_t start = GetTickCount64();
+    while (!verify_dec2026_code()) {
+        if (GetTickCount64() - start >= timeout_ms) {
+            log::write("engine: Dec 2026 build found but its code did not match, engine hooks stay off");
+            return false;
+        }
+        Sleep(100);
+    }
+    g_code_verified.store(true, std::memory_order_release);
+    log::write("engine: Dec 2026 build (ts=0x%08X) verified after %llums", offsets::kBuildTimestampDec2026,
+               static_cast<unsigned long long>(GetTickCount64() - start));
+    return true;
+}
+
+bool is_supported_build() { return is_exact_build(); }
+
+bool is_dec2026_build() { return g_build.load() == GameBuild::Dec2026; }
+
+bool code_matches(uintptr_t addr, const uint8_t* legacy, size_t legacy_len, const char* modern) {
+    if (is_dec2026_build()) {
+        return pattern_at(addr, modern);
+    }
+    uint8_t actual[64]{};
+    return legacy_len <= sizeof(actual) && mem::safe_read(addr, actual, legacy_len) &&
+           std::memcmp(actual, legacy, legacy_len) == 0;
+}
 
 uint32_t parse_aa_mode(const std::string& name) {
     const std::string low = to_lower_copy(name);
@@ -334,7 +476,7 @@ uintptr_t get_render_view_fast() {
 
 std::string format_status() {
     if (!is_exact_build()) {
-        return "ERROR: build timestamp mismatch (expected 0x586BB774)";
+        return "ERROR: unsupported or unverified game build";
     }
     const uintptr_t gr = get_game_renderer();
     const uintptr_t dx = get_dx_renderer();
@@ -1048,7 +1190,41 @@ void release_native_rt_objects(NativeEyeTargets& rt) {
     rt.valid = false;
 }
 
+// Dec 2026: the function that reads the depth-format flag (at 0x140CDE8B1) builds render targets the
+// same way this mod does. It calls createTexture directly, but createRenderTargetView was inlined into
+// it, so that one is confirmed by its own code: allocate 0x98 bytes, then run the constructor which the
+// flag reader also calls.
+bool resolve_dec2026_native_rt() {
+    constexpr uintptr_t kBegin = 0x140CDE580ull;
+    constexpr uintptr_t kFlagRead = 0x140CDE8B1ull;
+    constexpr uintptr_t kEnd = 0x140CDF0B0ull;
+    constexpr uintptr_t kRtvObjectCtor = 0x140CB37E0ull;
+    int32_t rel = 0;
+    const bool flag_ok = pattern_at(kFlagRead, "0F B6 05") && mem::safe_read(kFlagRead + 3, &rel, sizeof(rel)) &&
+        kFlagRead + 7 + static_cast<intptr_t>(rel) == offsets::kDx11DepthFormatFlagAddr;
+    bool tex_called = false;
+    bool ctor_called = false;
+    for (uintptr_t at = kBegin; at + 5 <= kEnd; ++at) {
+        const uintptr_t t = branch_target(at, 0xE8);
+        tex_called |= (t == offsets::kCreateTextureFn);
+        ctor_called |= (t == kRtvObjectCtor);
+    }
+    const bool tex_ok = tex_called && pattern_at(offsets::kCreateTextureFn,
+        "40 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 81 EC 80 00 00 00");
+    const uintptr_t rtv = offsets::kCreateRenderTargetViewFn;
+    const bool rtv_ok = ctor_called && branch_target(rtv + 0x3A, 0xE8) == kRtvObjectCtor && pattern_at(rtv,
+        "48 89 54 24 10 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 89 74 24 50 "
+        "49 8B F0 48 8B FA B9 98 00 00 00 E8");
+    log::write("frostbite: native RT check flag=%d tex=%d rtv=%d", flag_ok ? 1 : 0, tex_ok ? 1 : 0, rtv_ok ? 1 : 0);
+    return flag_ok && tex_ok && rtv_ok;
+}
+
 bool verify_native_rt_prologues() {
+    if (is_dec2026_build()) {
+        return pattern_at(offsets::kRenderTargetViewDescCtorFn,
+                          "48 8D 81 80 00 00 00 48 8D 51 58 41 B8 08 00 00 00 45 33 C9") &&
+               resolve_dec2026_native_rt();
+    }
     constexpr uint8_t kExpectedCreateTex[16] = {
         0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41,
         0x56, 0x41, 0x57, 0x48, 0x89, 0xE5, 0x48, 0x81
@@ -1219,6 +1395,7 @@ bool ensure_native_eye_targets(uint32_t width, uint32_t height, NativeEyeTargets
         return false;
     }
 
+    crash::Scope crash_scope(crash::Step::CreateEyeTargets);
     NativeEyeTargets next{};
     next.width = width;
     next.height = height;

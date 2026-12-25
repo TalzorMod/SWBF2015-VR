@@ -1,5 +1,6 @@
 #include "hooks/stereo_sbs_hook.hpp"
 
+#include "common/crash.hpp"
 #include "common/log.hpp"
 #include "common/math.hpp"
 #include "common/mem.hpp"
@@ -140,6 +141,10 @@ math::FirstPersonWeaponDelta make_weapon_delta(const xr::WeaponHandPose& wp) {
     };
     d.hand_roll_rad = hr * pole_fade;
     d.apply_hand_6dof = true;
+    d.lock_grip_to_hand = true;
+    d.hand_orient = wp.hand_orient;
+    d.aim_pitch_rad = wp.aim_pitch_rad;
+    d.grip_offset = wp.grip_offset;
     d.left_handed = wp.left_handed;
     return d;
 }
@@ -208,6 +213,7 @@ void detour_setup_first_person_rv(uintptr_t self,
         return;
     }
 
+    crash::Scope crash_scope(crash::Step::SetupFirstPerson);
     // In StereoSBS (asymmetric Vision Pro FOV + stereo IPD), skip Frostbite's narrow ~55 deg
     // flat-screen 1P weapon FOV override ([mesh + 0x16C]) which otherwise creates a ~20 deg
     // binocular convergence error against the asymmetric viewportOffset and shoves the 1P blaster
@@ -258,6 +264,7 @@ void detour_setup_first_person_rv(uintptr_t self,
 }
 
 void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame_idx, uintptr_t view_params_array) {
+    crash::Scope crash_scope(crash::Step::BuildViews);
     g_orig_build_world_views(wrm, view_count, frame_idx, view_params_array);
     g_total_calls.fetch_add(1, std::memory_order_relaxed);
 
@@ -450,6 +457,7 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
     const uintptr_t wvd0 = views_begin;
     const uintptr_t wvd1 = views_begin + kWvdSize;
     auto copy_wvd = reinterpret_cast<WvdCopyFn>(engine::offsets::kWorldViewDescCopyFn);
+    crash::Scope crash_patched(crash::Step::BuildViewsPatched);
     copy_wvd(wvd1, wvd0);
     *reinterpret_cast<uintptr_t*>(wrm + engine::offsets::kWrmViewsEnd) = views_begin + 2 * kWvdSize;
 
@@ -561,9 +569,8 @@ bool install_stereo_sbs_hook(StereoPairProvider provider) {
     }
 
     const auto mod = mem::get_main_module_info();
-    if (mod.base != 0x140000000ull || mod.timestamp != engine::offsets::kBuildTimestamp) {
-        log::write("stereo_sbs_hook: skipped (build ts=0x%08X != 0x%08X)",
-                   mod.timestamp, engine::offsets::kBuildTimestamp);
+    if (!engine::is_supported_build()) {
+        log::write("stereo_sbs_hook: skipped (unsupported build ts=0x%08X)", mod.timestamp);
         return false;
     }
 
@@ -571,9 +578,8 @@ bool install_stereo_sbs_hook(StereoPairProvider provider) {
         0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
         0x48, 0x8D, 0xAC, 0x24, 0x80, 0x68, 0xFF, 0xFF
     };
-    uint8_t actual[19]{};
-    if (!mem::safe_read(engine::offsets::kBuildWorldViewsFn, actual, sizeof(actual)) ||
-        std::memcmp(actual, kExpectedPrologue, sizeof(kExpectedPrologue)) != 0) {
+    if (!engine::code_matches(engine::offsets::kBuildWorldViewsFn, kExpectedPrologue, sizeof(kExpectedPrologue),
+                              "40 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 80 68 FF FF B8 80 98 00 00")) {
         log::write("stereo_sbs_hook: prologue mismatch at 0x%llX",
                    static_cast<unsigned long long>(engine::offsets::kBuildWorldViewsFn));
         return false;
@@ -594,9 +600,8 @@ bool install_stereo_sbs_hook(StereoPairProvider provider) {
         0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
         0x74, 0x24, 0x18, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57
     };
-    uint8_t fp_actual[24]{};
-    if (mem::safe_read(engine::offsets::kSetupFirstPersonRenderViewFn, fp_actual, sizeof(fp_actual)) &&
-        std::memcmp(fp_actual, kExpectedFpPrologue, sizeof(kExpectedFpPrologue)) == 0) {
+    if (engine::code_matches(engine::offsets::kSetupFirstPersonRenderViewFn, kExpectedFpPrologue, sizeof(kExpectedFpPrologue),
+                             "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 81 EC 80 00 00 00")) {
         g_setup_fp_rv_target = reinterpret_cast<void*>(engine::offsets::kSetupFirstPersonRenderViewFn);
         if (MH_CreateHook(g_setup_fp_rv_target, reinterpret_cast<void*>(&detour_setup_first_person_rv),
                           reinterpret_cast<void**>(&g_orig_setup_fp_rv)) == MH_OK &&

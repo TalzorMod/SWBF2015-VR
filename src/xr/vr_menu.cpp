@@ -197,10 +197,30 @@ std::string format_item_value(VrMenuItemId id, const VrMenuDisplayState& st) {
         case VrMenuItemId::SnapAngle:
             std::snprintf(buf, sizeof(buf), "%.0f deg", c.snap_turn_deg);
             return buf;
+        case VrMenuItemId::ThumbrestDpad:
+            return c.thumbrest_dpad ? "ON" : "OFF";
+        case VrMenuItemId::HorizonLock:
+            return c.horizon_lock ? "ON" : "OFF";
         case VrMenuItemId::ComfortVignette:
             if (c.comfort_vignette < 0.01f) return "OFF";
             std::snprintf(buf, sizeof(buf), "%.0f%%", c.comfort_vignette * 100.0f);
             return buf;
+        case VrMenuItemId::GripRight:
+            std::snprintf(buf, sizeof(buf), "%+.0f cm", c.grip_right_m * 100.0f);
+            return buf;
+        case VrMenuItemId::GripUp:
+            std::snprintf(buf, sizeof(buf), "%+.0f cm", c.grip_up_m * 100.0f);
+            return buf;
+        case VrMenuItemId::GripForward:
+            std::snprintf(buf, sizeof(buf), "%+.0f cm", c.grip_forward_m * 100.0f);
+            return buf;
+        case VrMenuItemId::GripAngle:
+            std::snprintf(buf, sizeof(buf), "%+.0f deg", c.hand_pitch_offset_deg);
+            return buf;
+        case VrMenuItemId::GripReset:
+            return "[ PRESS A ]";
+        case VrMenuItemId::WeaponSmoothing:
+            return c.weapon_smoothing <= 0 ? "OFF" : c.weapon_smoothing == 1 ? "Low" : c.weapon_smoothing == 2 ? "Medium" : "High";
         case VrMenuItemId::TwoHandedGrip:
             if (!c.two_handed_grip) return "OFF";
             return st.two_handed_active ? "ON (LOCK)" : "ON";
@@ -245,7 +265,15 @@ const char* VrMenu::item_label(VrMenuItemId id) {
         case VrMenuItemId::VrScale:         return "Eye Scale";
         case VrMenuItemId::TurnMode:        return "Turn Mode";
         case VrMenuItemId::SnapAngle:       return "Snap Angle";
+        case VrMenuItemId::HorizonLock:     return "Horizon Lock";
+        case VrMenuItemId::ThumbrestDpad:   return "Thumbrest D-Pad";
         case VrMenuItemId::ComfortVignette: return "Comfort Vignette";
+        case VrMenuItemId::GripRight:       return "Grip Left/Right";
+        case VrMenuItemId::GripUp:          return "Grip Down/Up";
+        case VrMenuItemId::GripForward:     return "Grip Back/Fwd";
+        case VrMenuItemId::GripAngle:       return "Grip Angle";
+        case VrMenuItemId::GripReset:       return "Reset Grip";
+        case VrMenuItemId::WeaponSmoothing: return "Weapon Smooth";
         case VrMenuItemId::TwoHandedGrip:   return "Two-Handed Grip";
         case VrMenuItemId::LeftHanded:      return "Left-Handed";
         case VrMenuItemId::HeightOffset:    return "Height Offset";
@@ -365,27 +393,31 @@ VrMenuAction VrMenu::update_input(const ControllerState& ctrl,
         scroll_top_ = std::clamp(scroll_top_, 0, std::max(0, item_count - kVisibleRows));
 
         const bool accept_edge = (raw_a && !prev_a_) || (keys.accept && !prev_key_accept_);
+        const auto cur_item = static_cast<VrMenuItemId>(selected_);
+        const bool is_action_item = (cur_item == VrMenuItemId::Recenter ||
+                                     cur_item == VrMenuItemId::SaveConfig ||
+                                     cur_item == VrMenuItemId::GripReset);
         if (accept_edge) {
             act.adjust = true;
-            act.item = static_cast<VrMenuItemId>(selected_);
+            act.item = cur_item;
             act.delta = 1;
             dirty_ = true;
-        } else if (h_dir != 0) {
+        } else if (h_dir != 0 && !is_action_item) {
             if (h_dir != nav_h_dir_) {
                 nav_h_dir_ = h_dir;
                 nav_h_next_ms_ = now_ms + kRepeatDelayMs;
                 act.adjust = true;
-                act.item = static_cast<VrMenuItemId>(selected_);
+                act.item = cur_item;
                 act.delta = h_dir;
                 dirty_ = true;
             } else if (now_ms >= nav_h_next_ms_) {
                 nav_h_next_ms_ = now_ms + kRepeatRateMs;
                 act.adjust = true;
-                act.item = static_cast<VrMenuItemId>(selected_);
+                act.item = cur_item;
                 act.delta = h_dir;
                 dirty_ = true;
             }
-        } else {
+        } else if (h_dir == 0) {
             nav_h_dir_ = 0;
         }
     }
@@ -414,7 +446,7 @@ bool VrMenu::render_if_needed(const VrMenuDisplayState& state, uint64_t now_ms) 
 
     char sig_buf[256]{};
     std::snprintf(sig_buf, sizeof(sig_buf),
-                  "%d|%d|%s|%.0f|%ux%u|%s|%s|%d|%.2f|%s|%.0f|%.2f|%d|%d|%d|%d|%.2f|%d|%s|%d|%d|%.2f|%d",
+                  "%d|%d|%s|%.0f|%ux%u|%s|%s|%d|%.2f|%s|%.0f|%.2f|%d|%d|%d|%d|%.2f|%d|%s|%d|%d|%.2f|%d|hl%d",
                   selected_, scroll_top_, state.mode_label.c_str(), state.fps,
                   state.eye_w, state.eye_h, state.cfg.aim_mode.c_str(), state.cfg.sbs_aa_mode.c_str(),
                   state.cfg.vr_hbao ? 1 : 0, state.cfg.vr_scale, state.cfg.turn_mode.c_str(),
@@ -424,8 +456,16 @@ bool VrMenu::render_if_needed(const VrMenuDisplayState& state, uint64_t now_ms) 
                   state.cfg.height_offset_m, state.cfg.vr_hud ? 1 : 0,
                   state.cfg.reticle_style.c_str(), state.cfg.vr_reticle ? 1 : 0,
                   state.cfg.vr_melee_gesture ? 1 : 0, state.cfg.haptic_scale,
-                  toast_visible ? 1 : 0);
+                  toast_visible ? 1 : 0,
+                  state.cfg.horizon_lock ? 1 : 0);
     std::string sig = sig_buf;
+    {
+        char grip[80]{};
+        std::snprintf(grip, sizeof(grip), "|g%.2f,%.2f,%.2f,%.0f,%d,%d", state.cfg.grip_right_m, state.cfg.grip_up_m,
+                      state.cfg.grip_forward_m, state.cfg.hand_pitch_offset_deg, state.cfg.weapon_smoothing,
+                      state.cfg.thumbrest_dpad ? 1 : 0);
+        sig += grip;
+    }
     if (state.cfg.vr_cooling_gesture) sig += "|c1";
     if (toast_visible) sig += "|" + toast_msg_;
 
@@ -515,7 +555,9 @@ void VrMenu::rasterize(const VrMenuDisplayState& state, uint64_t now_ms) {
             fill_rect(dst, kWidth, kHeight, row_x, y, row_w, row_h - 2, row_alt);
         }
 
-        const bool is_action = (id == VrMenuItemId::Recenter || id == VrMenuItemId::SaveConfig);
+        const bool is_action = (id == VrMenuItemId::Recenter ||
+                                id == VrMenuItemId::SaveConfig ||
+                                id == VrMenuItemId::GripReset);
         const Rgba lbl_col = is_sel ? col_sel_text : (is_action ? col_action : col_text);
         const Rgba val_col = is_sel ? col_sel_val : (is_action ? col_action : col_val);
 

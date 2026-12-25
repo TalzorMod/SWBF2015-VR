@@ -1,3 +1,4 @@
+#include "hooks/aim_hook.hpp"
 #include "common/config.hpp"
 #include "common/log.hpp"
 #include "common/math.hpp"
@@ -544,9 +545,9 @@ void test_engine_offsets() {
     check(swbfvr::engine::offsets::kDx11TextureD3D11ResourceOffset == 0x00A0, "kDx11TextureD3D11ResourceOffset == 0xA0");
     check(swbfvr::engine::offsets::kDx11RtvWidthOffset == 0x0014, "kDx11RtvWidthOffset == 0x14");
     check(swbfvr::engine::offsets::kDx11RtvD3D11Rtv0Offset == 0x0050, "kDx11RtvD3D11Rtv0Offset == 0x50");
-    static_assert(swbfvr::engine::offsets::kBuildSkyQuadFn == 0x14401F0E0ull, "kBuildSkyQuadFn");
-    static_assert(swbfvr::engine::offsets::kPhysicalSkyAerialPerspFn == 0x144021F70ull, "kPhysicalSkyAerialPerspFn");
-    static_assert(swbfvr::engine::offsets::kScreenQuadEyeVecFn == 0x143EB2560ull, "kScreenQuadEyeVecFn");
+    check(swbfvr::engine::offsets::kBuildSkyQuadFn == 0x14401F0E0ull, "kBuildSkyQuadFn");
+    check(swbfvr::engine::offsets::kPhysicalSkyAerialPerspFn == 0x144021F70ull, "kPhysicalSkyAerialPerspFn");
+    check(swbfvr::engine::offsets::kScreenQuadEyeVecFn == 0x143EB2560ull, "kScreenQuadEyeVecFn");
     static_assert(swbfvr::engine::offsets::kFrustumCornersOffset == 0x0060, "kFrustumCornersOffset");
     static_assert(swbfvr::engine::offsets::kPhysSkyCbRayTL == 0x0318, "kPhysSkyCbRayTL");
     static_assert(swbfvr::engine::offsets::kPhysSkyCbRayTR == 0x0328, "kPhysSkyCbRayTR");
@@ -556,10 +557,10 @@ void test_engine_offsets() {
     static_assert(swbfvr::engine::offsets::kWrsSoldierRenderFirstPersonTransformEnable == 0x0479, "kWrsSoldierRenderFirstPersonTransformEnable");
     static_assert(swbfvr::engine::offsets::kWvdFirstPersonTransform == 0x1AC0, "kWvdFirstPersonTransform");
     static_assert(swbfvr::engine::offsets::kWvdPrevFirstPersonTransform == 0x1B50, "kWvdPrevFirstPersonTransform");
-    static_assert(swbfvr::engine::offsets::kSetupFirstPersonRenderViewFn == 0x1442DBDE0ull, "kSetupFirstPersonRenderViewFn");
-    static_assert(swbfvr::engine::offsets::kSetupFirstPersonRenderViewBaseFn == 0x143B5DDA0ull, "kSetupFirstPersonRenderViewBaseFn");
-    static_assert(swbfvr::engine::offsets::kRvSetTransformFn == 0x143E42CF0ull, "kRvSetTransformFn");
-    static_assert(swbfvr::engine::offsets::kRvSetViewportOffsetFn == 0x143E42DB0ull, "kRvSetViewportOffsetFn");
+    check(swbfvr::engine::offsets::kSetupFirstPersonRenderViewFn == 0x1442DBDE0ull, "kSetupFirstPersonRenderViewFn");
+    check(swbfvr::engine::offsets::kSetupFirstPersonRenderViewBaseFn == 0x143B5DDA0ull, "kSetupFirstPersonRenderViewBaseFn");
+    check(swbfvr::engine::offsets::kRvSetTransformFn == 0x143E42CF0ull, "kRvSetTransformFn");
+    check(swbfvr::engine::offsets::kRvSetViewportOffsetFn == 0x143E42DB0ull, "kRvSetViewportOffsetFn");
     check(swbfvr::engine::offsets::kBuildSkyQuadFn == 0x14401F0E0ull, "kBuildSkyQuadFn runtime");
     check(swbfvr::engine::offsets::kPhysicalSkyAerialPerspFn == 0x144021F70ull, "kPhysicalSkyAerialPerspFn runtime");
     check(swbfvr::engine::offsets::kScreenQuadEyeVecFn == 0x143EB2560ull, "kScreenQuadEyeVecFn runtime");
@@ -893,6 +894,50 @@ void test_sbs_aim_cancellation_and_reticle() {
     }
 }
 
+void test_stick_dpad() {
+    using namespace swbfvr::xr;
+    StickDpadProcessor d;
+    auto step = [&](bool rest, bool menu, float x, float y, ControllerState& st, bool swap = false) {
+        st = ControllerState{};
+        st.active = true;
+        st.thumbrest[swap ? 1 : 0] = rest;
+        st.menu = menu;
+        (swap ? st.move_x : st.look_x) = x;
+        (swap ? st.move_y : st.look_y) = y;
+        return d.process(st, true, swap);
+    };
+    ControllerState st;
+    check(step(false, false, 0.9f, 0, st) == 0 && near_f(st.look_x, 0.9f) && st.dpad == 0, "stick turns normally without the thumbrest");
+    check(step(true, false, 0.9f, 0, st) == 0 && near_f(st.look_x, 0.9f) && st.dpad == 0, "touching the rest mid-turn does not interrupt it");
+    step(true, false, 0, 0, st);
+    check(step(true, false, 0.2f, -0.9f, st) == XINPUT_GAMEPAD_DPAD_DOWN && near_f(st.look_x, 0) && near_f(st.look_y, 0), "rest + stick down is D-pad down");
+    check(map_to_xinput(st).wButtons == XINPUT_GAMEPAD_DPAD_DOWN && map_to_xinput(st).sThumbRX == 0, "game sees only D-pad down");
+    check(step(true, false, 0.2f, -0.9f, st) == 0 && st.dpad == XINPUT_GAMEPAD_DPAD_DOWN, "press is reported once and held");
+    check(step(false, false, 0.7f, -0.8f, st) == 0 && st.dpad == XINPUT_GAMEPAD_DPAD_DOWN && near_f(st.look_x, 0), "thumb slip does not double-press or turn");
+    step(false, false, 0, 0, st);
+    check(st.dpad == 0, "centering releases");
+    check(step(false, false, 0.5f, 0, st) == 0 && near_f(st.look_x, 0.5f), "stick turns again afterwards");
+    step(true, false, 0, 0, st);
+    check(step(true, false, 0, 0.9f, st) == XINPUT_GAMEPAD_DPAD_UP, "up"); step(true, false, 0, 0, st);
+    check(step(true, false, -0.9f, 0, st) == XINPUT_GAMEPAD_DPAD_LEFT, "left"); step(true, false, 0, 0, st);
+    check(step(true, false, 0.9f, 0, st) == XINPUT_GAMEPAD_DPAD_RIGHT, "right"); step(false, false, 0, 0, st);
+    step(true, false, 0, 0, st, true);
+    check(step(true, false, 0, -0.9f, st, true) == XINPUT_GAMEPAD_DPAD_DOWN && near_f(st.move_y, 0), "mirrored for swapped sticks");
+    d.reset();
+
+    // Menu + stick, and releasing Menu quickly must not open the pause menu
+    ControllerShortcutProcessor sc;
+    step(false, true, 0, 0, st); sc.process(st, 1000, true);
+    const auto hit = step(false, true, 0, -1, st);
+    sc.process(st, 1050, true);
+    if (hit) sc.mark_menu_used();
+    check(hit == XINPUT_GAMEPAD_DPAD_DOWN && map_to_xinput(st).wButtons == XINPUT_GAMEPAD_DPAD_DOWN, "Menu + stick down is D-pad down");
+    step(false, false, 0, 0, st);
+    check(!sc.process(st, 1100, true).emit_menu_start_pulse, "Menu release after D-pad does not pause");
+    st = ControllerState{}; st.active = true; st.look_y = -1; st.thumbrest[0] = true;
+    check(d.process(st, false, false) == 0 && near_f(st.look_y, -1), "off leaves the stick alone");
+}
+
 void test_controller_shortcuts() {
     swbfvr::xr::ControllerShortcutProcessor proc;
 
@@ -1159,10 +1204,113 @@ void test_first_person_weapon_6dof_math() {
     }
 }
 
+void test_weapon_grip_and_sync() {
+    using namespace swbfvr::math;
+    constexpr float kD = 0.0174532925f;
+    const Vec3 anchor{0.2f, 1.6f, -0.1f};
+    const Vec3 head{0.35f, 1.55f, -0.25f};
+    const Vec3 eye{0.382f, 1.55f, -0.25f};
+    const Vec3 hand{0.50f, 1.28f, -0.62f};
+    const Quat q_eye = mul(mul(quat_from_yaw_rad(12 * kD), quat_from_pitch_rad(-9 * kD)), quat_from_roll_rad(3 * kD));
+    const float hy = -14 * kD, hp = 22 * kD, hr = 35 * kD;
+    const Quat q_hand = mul(mul(quat_from_yaw_rad(hy), quat_from_pitch_rad(hp)), quat_from_roll_rad(hr));
+    const float world0[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 340,327,446,0};
+    auto sub3 = [](Vec3 a, Vec3 b) { return Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    auto to_world = [](const float m[16], Vec3 p) {
+        return Vec3{p.x*m[0]+p.y*m[4]+p.z*m[8]+m[12], p.x*m[1]+p.y*m[5]+p.z*m[9]+m[13], p.x*m[2]+p.y*m[6]+p.z*m[10]+m[14]}; };
+    auto to_view = [](const float m[16], Vec3 w) {
+        const Vec3 d{w.x-m[12], w.y-m[13], w.z-m[14]};
+        return Vec3{d.x*m[0]+d.y*m[1]+d.z*m[2], d.x*m[4]+d.y*m[5]+d.z*m[6], d.x*m[8]+d.y*m[9]+d.z*m[10]}; };
+    // Where a weapon vertex ends up in tracking space when the game camera was built from aim (ay, ap).
+    auto place = [&](float ay, float ap, Vec3 vertex, Vec3 offset, bool locked) {
+        float base[16]{}, eye_tf[16]{}, fp[16]{};
+        compose_vr_camera_transform(world0, {0, 0, 0}, mul(quat_from_yaw_rad(ay), quat_from_pitch_rad(ap)), 1.0f, base);
+        float ey = 0, ep = 0, er = 0;
+        extract_euler_yxz(q_eye, ey, ep, er);
+        compose_vr_camera_transform(base, rotate_vec3(quat_from_yaw_rad(-ay), sub3(eye, anchor)),
+            mul(mul(quat_from_yaw_rad(ey - ay), quat_from_pitch_rad(ep - ap)), quat_from_roll_rad(er)), 1.0f, eye_tf);
+        FirstPersonWeaponDelta d{};
+        d.head_offset_world = sub3(head, anchor);
+        d.hand_offset_from_head = sub3(hand, head);
+        d.hand_roll_rad = hr;
+        d.aim_yaw_rad = ay;
+        d.aim_pitch_rad = ap;
+        d.base_y_offset = -0.12f;
+        d.base_z_offset = -0.04f;
+        d.apply_hand_6dof = true;
+        d.lock_grip_to_hand = locked;
+        d.hand_orient = q_hand;
+        d.grip_offset = offset;
+        compute_first_person_weapon_view_transform(base, eye_tf, d, 1.0f, fp);
+        check(swbfvr::engine::is_orthonormal_transform4x4(fp), "locked weapon transform is a rigid transform");
+        const Vec3 v = to_view(fp, to_world(base, vertex));
+        const Vec3 r = rotate_vec3(q_eye, v);
+        return Vec3{r.x + eye.x, r.y + eye.y, r.z + eye.z};
+    };
+    auto dist = [](Vec3 a, Vec3 b) { return std::sqrt((a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y)+(a.z-b.z)*(a.z-b.z)); };
+    const Vec3 grip{0.15f, -0.18f, -0.32f}, muzzle{0.15f, -0.10f, -0.85f};
+    // The aim used by the game is up to several degrees old while the hand moves.
+    float worst_new = 0.0f, worst_old = 0.0f;
+    const Vec3 fresh_g = place(hy, hp, grip, {}, true), fresh_m = place(hy, hp, muzzle, {}, true);
+    const Vec3 old_g = place(hy, hp, grip, {}, false), old_m = place(hy, hp, muzzle, {}, false);
+    for (float e : {-6.0f, -2.0f, 1.0f, 4.0f}) {
+        const float ay = hy + e * kD, ap = hp - 0.7f * e * kD;
+        worst_new = std::max({worst_new, dist(place(ay, ap, grip, {}, true), fresh_g), dist(place(ay, ap, muzzle, {}, true), fresh_m)});
+        worst_old = std::max({worst_old, dist(place(ay, ap, grip, {}, false), old_g), dist(place(ay, ap, muzzle, {}, false), old_m)});
+    }
+    std::printf("weapon shift from a stale aim: before %.1f mm, now %.3f mm\n", worst_old * 1000, worst_new * 1000);
+    check(worst_new < 5e-4f, "weapon does not move when the game's aim sample is stale");
+    check(worst_old > 0.02f, "test covers a case the old maths got wrong");
+
+    // Barrel direction follows the hand.
+    const Vec3 b0 = place(hy, hp, {0.15f, -0.18f, -0.32f}, {}, true), b1 = place(hy, hp, {0.15f, -0.18f, -1.32f}, {}, true);
+    check(dist(sub3(b1, b0), rotate_vec3(q_hand, {0, 0, -1})) < 1e-3f, "barrel points along the hand");
+    // Offsets move the weapon along the hand's own axes.
+    const Vec3 mv = sub3(place(hy, hp, grip, {0.05f, 0.03f, 0.08f}, true), fresh_g);
+    check(dist(mv, rotate_vec3(q_hand, {0.05f, 0.03f, -0.08f})) < 1e-3f, "grip offsets are right/up/forward of the hand");
+
+    // Smoothing
+    PoseSmoother sm;
+    float jitter_in = 0, jitter_out = 0;
+    Vec3 prev{};
+    for (int i = 0; i < 200; ++i) {
+        const float n = ((i * 7919) % 17 - 8) * 0.0001f;
+        Vec3 p{n, 0, 0};
+        Quat q{};
+        sm.update(p, q, 1 / 72.0f, 1);
+        if (i > 20) { jitter_in = std::max(jitter_in, std::fabs(n)); jitter_out = std::max(jitter_out, std::fabs(p.x - prev.x)); }
+        prev = p;
+    }
+    check(jitter_out < jitter_in, "smoothing steadies a still hand");
+    PoseSmoother mv_sm;
+    float lag = 0;
+    for (int i = 0; i < 72; ++i) { Vec3 p{i / 72.0f, 0, 0}; const float raw = p.x; Quat q{}; mv_sm.update(p, q, 1 / 72.0f, 1); lag = raw - p.x; }
+    std::printf("smoothing lag at 1 m/s (Low): %.1f ms\n", lag * 1000);
+    check(lag < 0.005f, "Low smoothing lags a 1 m/s hand by under 5 ms");
+    PoseSmoother off;
+    Vec3 p0{1, 2, 3}, p1{1.01f, 2, 3};
+    Quat q0{};
+    off.update(p0, q0, 0.014f, 0);
+    off.update(p1, q0, 0.014f, 0);
+    check(near_f(p1.x, 1.01f), "smoothing off passes poses through");
+
+    // Pairing a camera with the aim update that produced it
+    using namespace swbfvr::hooks;
+    constexpr float kPi = 3.14159265f;
+    const AimRecord rec[3] = {{0.30f, 0.10f, -0.50f, 0.10f}, {0.26f, 0.08f, -0.46f, 0.08f}, {0.22f, 0.06f, -0.42f, 0.06f}};
+    AimRecord out{};
+    check(match_aim_record(rec, 3, kPi - 0.30f, 0.10f, out) == AimMatch::Newest && near_f(out.applied_yaw, -0.50f), "camera from newest aim");
+    check(match_aim_record(rec, 3, kPi - 0.26f, 0.08f, out) == AimMatch::Older && near_f(out.applied_yaw, -0.46f), "camera from previous aim");
+    check(match_aim_record(rec, 3, kPi - 0.28f, 0.09f, out) == AimMatch::Between && near_f(out.applied_yaw, -0.48f, 1e-3f), "camera between two aims");
+    check(match_aim_record(rec, 3, kPi - 0.60f, 0.10f, out) == AimMatch::None, "unrelated camera is not paired");
+    const AimRecord same[2] = {{0.3f, 0.1f, 0.5f, 0.1f}, {0.3f, 0.1f, 0.4f, 0.1f}};
+    check(match_aim_record(same, 2, kPi - 0.3f, 0.1f, out) == AimMatch::Newest && near_f(out.applied_yaw, 0.5f), "still aim uses the newest");
+}
+
 void test_frostbite_quality_controls() {
     using namespace swbfvr::engine;
-    static_assert(offsets::kCiMeshSettings == 0x142FE8670ull);
-    static_assert(offsets::kCiShaderSystemSettings == 0x142FE7EF0ull);
+    check(offsets::kCiMeshSettings == 0x142FE8670ull, "address");
+    check(offsets::kCiShaderSystemSettings == 0x142FE7EF0ull, "address");
     static_assert(offsets::kMsGlobalLodScale == 0x0024);
     static_assert(offsets::kMsShadowDistanceScale == 0x0028);
     static_assert(offsets::kSssMipmapBias == 0x0064);
@@ -1222,6 +1370,7 @@ void test_v013_comfort_twohanded_gestures_and_menu() {
         check(near_f(def.snap_turn_deg, 30.0f), "v0.13 default snap_turn_deg=30");
         check(near_f(def.comfort_vignette, 0.0f), "v0.13 default comfort_vignette=0");
         check(!def.left_handed && !def.left_handed_swap_sticks, "v0.13 default left_handed=0");
+        check(def.horizon_lock, "default horizon_lock=true");
         check(def.two_handed_grip, "v0.13 default two_handed_grip=true");
         check(near_f(def.height_offset_m, 0.0f), "v0.13 default height_offset_m=0");
         check(def.reticle_style == "crosshair", "v0.13 default reticle_style=crosshair");
@@ -1235,6 +1384,12 @@ void test_v013_comfort_twohanded_gestures_and_menu() {
         cfg.comfort_vignette = 0.50f;
         cfg.left_handed = true;
         cfg.left_handed_swap_sticks = true;
+        cfg.horizon_lock = false;
+        cfg.thumbrest_dpad = false;
+        cfg.grip_right_m = 0.03f;
+        cfg.grip_up_m = -0.07f;
+        cfg.grip_forward_m = 0.12f;
+        cfg.weapon_smoothing = 3;
         cfg.two_handed_grip = false;
         cfg.height_offset_m = 0.25f;
         cfg.reticle_style = "dot";
@@ -1253,6 +1408,24 @@ void test_v013_comfort_twohanded_gestures_and_menu() {
         check(near_f(reloaded.snap_turn_deg, 45.0f), "save round-trip snap_turn_deg=45");
         check(near_f(reloaded.comfort_vignette, 0.50f), "save round-trip comfort_vignette=0.50");
         check(reloaded.left_handed && reloaded.left_handed_swap_sticks, "save round-trip left_handed+sticks");
+        check(near_f(reloaded.grip_right_m, 0.03f) && near_f(reloaded.grip_up_m, -0.07f) && near_f(reloaded.grip_forward_m, 0.12f) && reloaded.weapon_smoothing == 3, "save round-trip grip offsets");
+        check(!reloaded.thumbrest_dpad, "save round-trip thumbrest_dpad");
+        check(!reloaded.horizon_lock, "save round-trip horizon_lock=0");
+        {
+            swbfvr::xr::ControllerState hs{};
+            hs.active = true; hs.look_x = 0.8f; hs.look_y = 0.9f; hs.move_y = 0.7f;
+            swbfvr::xr::XInputMappingOptions ho{};
+            check(swbfvr::xr::map_to_xinput(hs, ho).sThumbRY > 20000, "look pitch passes when unlocked");
+            ho.lock_look_pitch = true;
+            const auto hg = swbfvr::xr::map_to_xinput(hs, ho);
+            check(hg.sThumbRY == 0 && hg.sThumbRX > 20000 && hg.sThumbLY > 15000, "horizon lock drops only look pitch");
+            using swbfvr::hooks::next_aim_pitch;
+            check(near_f(next_aim_pitch(0.12f, 0.09f, 0.01f, true, 1.0f, true), 0.09f), "locked pitch equals head pitch");
+            check(near_f(next_aim_pitch(0.12f, 0.09f, 2.0f, false, 1.0f, true), 0.09f), "locked pitch survives tracking jump");
+            check(near_f(next_aim_pitch(0.12f, 0.09f, 0.01f, true, 1.0f, false), 0.13f), "unlocked pitch keeps old behaviour");
+            check(near_f(next_aim_pitch(0.12f, 0.09f, 2.0f, false, 1.0f, false), 0.12f), "unlocked pitch ignores tracking jump");
+            check(near_f(next_aim_pitch(0.0f, 1.6f, 0.0f, true, 1.0f, true), 1.466f), "locked pitch is clamped");
+        }
         check(!reloaded.two_handed_grip, "save round-trip two_handed_grip=0");
         check(near_f(reloaded.height_offset_m, 0.25f), "save round-trip height_offset_m=0.25");
         check(reloaded.reticle_style == "dot", "save round-trip reticle_style=dot");
@@ -1474,7 +1647,9 @@ int main() {
     test_camera_patch_ring_buffer();
     test_sbs_aim_cancellation_and_reticle();
     test_controller_shortcuts();
+    test_stick_dpad();
     test_first_person_weapon_6dof_math();
+    test_weapon_grip_and_sync();
     test_frostbite_quality_controls();
     test_v013_comfort_twohanded_gestures_and_menu();
 

@@ -1,9 +1,11 @@
 #include "hooks/camera_hook.hpp"
 
+#include "common/crash.hpp"
 #include "common/log.hpp"
 #include "common/math.hpp"
 #include "common/mem.hpp"
 #include "engine/frostbite.hpp"
+#include "hooks/aim_hook.hpp"
 
 #include <MinHook.h>
 #include <windows.h>
@@ -187,6 +189,7 @@ void detour_rv_update(uintptr_t rv, uint32_t mask) {
         return;
     }
 
+    crash::Scope crash_scope(crash::Step::RvUpdateMain);
     float cur_tf[16]{};
     if (!mem::safe_read(rv + engine::offsets::kRvTransform, cur_tf, sizeof(cur_tf))) {
         g_orig_rv_update(rv, mask);
@@ -214,6 +217,7 @@ void detour_rv_update(uintptr_t rv, uint32_t mask) {
     {
         std::lock_guard<std::mutex> lock(g_provider_mutex);
         if (g_provider) {
+            CameraAimScope aim_scope(game_transform);
             have_pose = g_provider(!is_repeat, eye_idx, eye, world_scale, aim_at_patch);
         }
     }
@@ -292,9 +296,8 @@ bool install_camera_hook(CameraPoseProvider provider) {
     }
 
     const auto mod = mem::get_main_module_info();
-    if (mod.base != 0x140000000ull || mod.timestamp != engine::offsets::kBuildTimestamp) {
-        log::write("camera_hook: skipped (build ts=0x%08X != 0x%08X)",
-                   mod.timestamp, engine::offsets::kBuildTimestamp);
+    if (!engine::is_supported_build()) {
+        log::write("camera_hook: skipped (unsupported build ts=0x%08X)", mod.timestamp);
         return false;
     }
 
@@ -302,9 +305,8 @@ bool install_camera_hook(CameraPoseProvider provider) {
         0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20,
         0x89, 0xD0, 0x89, 0xD7, 0x48, 0x89, 0xCB
     };
-    uint8_t actual[17]{};
-    if (!mem::safe_read(engine::offsets::kRenderViewUpdateFn, actual, sizeof(actual)) ||
-        std::memcmp(actual, kExpectedPrologue, sizeof(kExpectedPrologue)) != 0) {
+    if (!engine::code_matches(engine::offsets::kRenderViewUpdateFn, kExpectedPrologue, sizeof(kExpectedPrologue),
+                              "48 89 5C 24 08 57 48 83 EC 20 8B C2 8B FA 48 8B D9 23 81 30 01 00 00")) {
         log::write("camera_hook: prologue mismatch at 0x%llX",
                    static_cast<unsigned long long>(engine::offsets::kRenderViewUpdateFn));
         return false;

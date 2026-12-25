@@ -93,6 +93,7 @@ DWORD handle_xinput_get_state(XInputGetStateFn orig, DWORD user_index, XINPUT_ST
         if (std::abs(vpad.sThumbLY) > std::abs(merged.sThumbLY)) merged.sThumbLY = vpad.sThumbLY;
         if (std::abs(vpad.sThumbRX) > std::abs(merged.sThumbRX)) merged.sThumbRX = vpad.sThumbRX;
         if (std::abs(vpad.sThumbRY) > std::abs(merged.sThumbRY)) merged.sThumbRY = vpad.sThumbRY;
+        if (map_opts.lock_look_pitch) merged.sThumbRY = 0;
         state->Gamepad = merged;
         state->dwPacketNumber = physical.dwPacketNumber + g_packet_counter.fetch_add(1, std::memory_order_relaxed);
     } else {
