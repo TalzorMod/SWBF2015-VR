@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SWBF2015VR VERSION 1.1.0 LANGUAGES C CXX)
+project(SWBF2015VR VERSION 1.2.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "SWBF2015-VR requires a 64-bit (x64) build.")

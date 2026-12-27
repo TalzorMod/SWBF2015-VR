@@ -2,6 +2,7 @@
 
 #include "common/crash.hpp"
 #include "common/log.hpp"
+#include "common/math.hpp"
 #include "common/mem.hpp"
 
 #include <windows.h>
@@ -1370,12 +1371,25 @@ bool ensure_native_eye_targets(uint32_t width, uint32_t height, NativeEyeTargets
     if (g_native_rt_failed_permanently) {
         return false;
     }
+    if (!is_exact_build() || width < 256 || height < 256) {
+        return false;
+    }
+    if (width > 4096 || height > 4096) {
+        uint32_t fit_w = 0;
+        uint32_t fit_h = 0;
+        math::fit_eye_size(width, height, 1.0f, 4096u, 4096u, fit_w, fit_h);
+        static bool logged_clamp = false;
+        if (!logged_clamp) {
+            logged_clamp = true;
+            log::write("frostbite: native eye RT %ux%u exceeds 4096 limit -> clamping proportionally to %ux%u",
+                       width, height, fit_w, fit_h);
+        }
+        width = fit_w;
+        height = fit_h;
+    }
     if (g_active_rt.valid && g_active_rt.width == width && g_active_rt.height == height) {
         out = g_active_rt;
         return true;
-    }
-    if (!is_exact_build() || width < 256 || height < 256 || width > 4096 || height > 4096) {
-        return false;
     }
     if (!verify_native_rt_prologues()) {
         g_native_rt_failed_permanently = true;

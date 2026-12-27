@@ -2,6 +2,20 @@
 
 All notable changes to **SWBF2015-VR** by **TalzorMod** are documented in this file.
 
+## [1.2.0] — Ultra-High-Res HMD Crash Fix, Head-Oriented Locomotion, HUD Scale & Steam Frame Support
+
+Thanks to **@sharkysi**, **rames**, and **ccdeltabeta** for reporting and testing on Pimax Crystal Super and Valve Steam Frame!
+
+### Ultra-High-Resolution HMD Stability (Pimax Crystal Super Fix — #3)
+- **Proportional Native Eye Target Clamping (`<= 4096 px`)**: Headsets reporting recommended eye sizes above 4096 px (such as **Pimax Crystal Super**) now scale proportionally to fit Frostbite's 4096 px native render target limit while preserving exact aspect ratio and 1:1 native-to-swapchain pixel mapping, instead of failing target creation.
+- **Safe Dec 2026 Fallback Guard**: Prevents `stereo_sbs_hook` from ever falling back to the crashing half-width path on the December 2026 build if native eye render targets are unavailable.
+
+### Movement, Menu & Controller Improvements
+- **Head-Oriented Locomotion (`locomotion_mode = head` / `hand`, default `head`)**: Rotates movement stick input from the headset frame into Frostbite's aim frame during 6DOF Hand-Aim so pushing forward always moves where you look even while pointing your blaster elsewhere. Live toggleable via **`Move Dir`** in the In-VR menu (`F8` / `Menu + R3`).
+- **Live HUD Scale in In-VR Menu (`HUD Scale`, `50%–200%` in `10%` steps)**: Adjust floating 3D VR HUD readability directly inside the headset and persist via `Save swbfvr.ini`.
+- **Native Valve Steam Frame Controller Support (`XR_VALVE_frame_controller_interaction`)**: Enables `/interaction_profiles/valve/frame_controller_valve` when advertised by the OpenXR runtime, mapping right-hand A/B/X/Y, dedicated L1/R1 shoulder bumpers (unaffected by two-handed grip suppression), physical left D-pad (including D-Pad Down 1P/3P toggle), and Menu button via progressive path negotiation.
+- **Active OpenXR Profile Logging**: Logs `xrGetCurrentInteractionProfile` on session start and `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED` to `swbfvr.log` for fast multi-headset input diagnostics.
+
 ## [1.1.0] — Steam / EA Dec 2026 Build Support, Weapon Sync & Community Polish
 
 Big thanks to **LordBeardsteak** for contributing the December 2026 executable port, weapon synchronization / smoothing fixes, horizon lock, live grip offsets, thumbrest D-pad, and crash recorder, as well as **Ikaros**, **Notagameaddict**, and **dressler71** for community testing and feedback!

@@ -1,4 +1,4 @@
-# SWBF2015-VR (`v1.1.0`) — by **TalzorMod**
+# SWBF2015-VR (`v1.2.0`) — by **TalzorMod**
 
 **Native DirectX 11 OpenXR VR Mod for *Star Wars Battlefront (2015) Ultimate Edition***
 
@@ -14,9 +14,10 @@ SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native du
 ## Key Features
 
 - **True Native Dual-Eye Stereo 3D (`StereoSBS`) & 6DOF Mono (`Mono6DOF`)**: Hooks Frostbite's `WorldRenderModule::buildWorldViews` to render full-resolution per-eye D3D11 textures with asymmetric OpenXR eye FOVs, exact IPD, and rock-solid frame-matched camera tracking.
-- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, anti-aliasing, HBAO, eye resolution scale, snap-turn, horizon lock, thumbrest D-pad, comfort vignette, live weapon grip offsets & angle, weapon smoothing, two-handed grip, left-handed mode, seated height offset, HUD, reticle style, gestures, and haptics live inside your headset — and save directly to `swbfvr.ini`.
+- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, head/hand move direction, anti-aliasing, HBAO, eye resolution scale, snap-turn, horizon lock, thumbrest D-pad, comfort vignette, live weapon grip offsets & angle, weapon smoothing, two-handed grip, left-handed mode, seated height offset, HUD toggle & HUD scale, reticle style, gestures, and haptics live inside your headset — and save directly to `swbfvr.ini`.
 - **Decoupled 6DOF Hand-Aim & Head-Aim (`F11` or `Menu + X`)**:
   - **Hand 6DOF (Cyan 3D reticle)**: Aim independently with your VR motion controller while your 1P blaster stays locked to your hand with synchronized display-time tracking, adjustable grip offsets, and optional speed-adaptive smoothing.
+  - **Head-Oriented Locomotion (On by default, `Move Dir: Head / Hand`)**: Push forward to move where your head is looking even while aiming your blaster sideways.
   - **Head-Aim (Gold 3D reticle)**: Look-to-aim mode for relaxed seated or gamepad-style play.
   - **Two-Handed Grip ("Virtual Stock")**: Grip with your off-hand in front of the blaster (`10–65 cm`) in Hand-Aim mode to stabilize your barrel along both hands, with haptic confirmation and Star Card bumper protection.
   - **Horizon Lock (On by default)**: Keeps view pitch locked to your head/hand while on foot so look-stick drift or recoil cannot tilt your horizon (flight pitch in starfighters stays untouched).
@@ -24,13 +25,13 @@ SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native du
 - **Crisp Frostbite VR Visuals**: Native **Frostbite SMAA 1x** (or independent **Per-Eye TAA**), **stereo-safe single-frame HBAO**, LOD boost (`1.35×`), sharper texture mip bias (`-0.32`), `16×` anisotropic filtering, and optional CAS sharpening.
 - **Real In-Game 2D HUD in 3D VR (`F7` or `Menu + Y`)**: Renders minimap, health, blaster cooling bar, Star Cards, objectives, and pause menus on a comfortable floating 3D stereo plane (`2.2 m`) while masking the flat center crosshair during live aiming.
 - **Full VR Comfort & Accessibility**: Instant **Snap-Turn** (`15°–90°`) or **Smooth-Turn**, optional dynamic **Comfort Vignette**, **Left-Handed Mode** (with optional stick swap), **Seated/Standing Height Offset** (`-0.60 m` to `+0.60 m`), **Melee Swing** gesture, and **Crosshair / Center Dot / Off** reticle styles.
-- **Multi-Headset OpenXR Support & Haptics**: Tested on **Apple Vision Pro (KRVR XR Runtime 2.0 + PSVR2 Sense)** and built with native OpenXR profiles for **Meta Quest 3 / 3S (Virtual Desktop VDXR / Meta Link)**, **Valve Index**, **PSVR2 PC Adapter**, **Pico 4**, **HP Reverb G2**, **HTC Vive Cosmos**, and **WMR** — including full `XInputSetState` → OpenXR vibration haptics.
+- **Multi-Headset OpenXR Support & Haptics**: Tested on **Apple Vision Pro (KRVR XR Runtime 2.0 + PSVR2 Sense)** and built with native OpenXR profiles for **Meta Quest 3 / 3S (Virtual Desktop VDXR / Meta Link)**, **Valve Steam Frame**, **Valve Index**, **Pimax Crystal / Super**, **PSVR2 PC Adapter**, **Pico 4**, **HP Reverb G2**, **HTC Vive Cosmos**, and **WMR** — including full `XInputSetState` → OpenXR vibration haptics.
 
 ---
 
 ## Installation (No Installer Needed)
 
-1. Download **`SWBF2015-VR-v1.1.0-win64.zip`** from the [Releases](../../releases) page.
+1. Download **`SWBF2015-VR-v1.2.0-win64.zip`** from the [Releases](../../releases) page.
 2. Extract **`dinput8.dll`** and **`swbfvr.ini`** directly into your *Star Wars Battlefront (2015)* installation folder (right next to `starwarsbattlefront.exe`), e.g.:
    - Steam: `C:\Program Files (x86)\Steam\steamapps\common\STAR WARS Battlefront\`
    - EA App / Origin: `C:\Program Files\EA Games\STAR WARS Battlefront\`

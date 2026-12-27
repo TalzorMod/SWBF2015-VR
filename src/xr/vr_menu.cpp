@@ -182,6 +182,8 @@ std::string format_item_value(VrMenuItemId id, const VrMenuDisplayState& st) {
             if (c.aim_mode == "hand") return "Hand 6DOF";
             if (c.aim_mode == "off") return "OFF";
             return "Head";
+        case VrMenuItemId::LocomotionMode:
+            return (c.locomotion_mode == "hand") ? "Hand" : "Head";
         case VrMenuItemId::AaMode:
             if (c.sbs_aa_mode == "smaa") return "SMAA 1x";
             if (c.sbs_aa_mode == "taa") return "Per-Eye TAA";
@@ -232,6 +234,9 @@ std::string format_item_value(VrMenuItemId id, const VrMenuDisplayState& st) {
             return buf;
         case VrMenuItemId::VrHud:
             return c.vr_hud ? "ON" : "OFF";
+        case VrMenuItemId::VrHudScale:
+            std::snprintf(buf, sizeof(buf), "%.0f%%", c.vr_hud_scale * 100.0f);
+            return buf;
         case VrMenuItemId::ReticleStyle:
             if (!c.vr_reticle) return "OFF";
             return (c.reticle_style == "dot") ? "Center Dot" : "Crosshair";
@@ -260,6 +265,7 @@ const char* VrMenu::item_label(VrMenuItemId id) {
     switch (id) {
         case VrMenuItemId::RenderMode:      return "VR Mode";
         case VrMenuItemId::AimMode:         return "Aim Mode";
+        case VrMenuItemId::LocomotionMode:  return "Move Dir";
         case VrMenuItemId::AaMode:          return "Anti-Aliasing";
         case VrMenuItemId::StereoHbao:      return "Stereo HBAO";
         case VrMenuItemId::VrScale:         return "Eye Scale";
@@ -278,6 +284,7 @@ const char* VrMenu::item_label(VrMenuItemId id) {
         case VrMenuItemId::LeftHanded:      return "Left-Handed";
         case VrMenuItemId::HeightOffset:    return "Height Offset";
         case VrMenuItemId::VrHud:           return "VR HUD";
+        case VrMenuItemId::VrHudScale:      return "HUD Scale";
         case VrMenuItemId::ReticleStyle:    return "Reticle";
         case VrMenuItemId::MeleeGesture:    return "Melee Swing";
         case VrMenuItemId::CoolingGesture:  return "Cooling Tap";
@@ -460,11 +467,13 @@ bool VrMenu::render_if_needed(const VrMenuDisplayState& state, uint64_t now_ms) 
                   state.cfg.horizon_lock ? 1 : 0);
     std::string sig = sig_buf;
     {
-        char grip[80]{};
-        std::snprintf(grip, sizeof(grip), "|g%.2f,%.2f,%.2f,%.0f,%d,%d", state.cfg.grip_right_m, state.cfg.grip_up_m,
+        char extra[112]{};
+        std::snprintf(extra, sizeof(extra), "|g%.2f,%.2f,%.2f,%.0f,%d,%d|%s|hs%.2f",
+                      state.cfg.grip_right_m, state.cfg.grip_up_m,
                       state.cfg.grip_forward_m, state.cfg.hand_pitch_offset_deg, state.cfg.weapon_smoothing,
-                      state.cfg.thumbrest_dpad ? 1 : 0);
-        sig += grip;
+                      state.cfg.thumbrest_dpad ? 1 : 0,
+                      state.cfg.locomotion_mode.c_str(), state.cfg.vr_hud_scale);
+        sig += extra;
     }
     if (state.cfg.vr_cooling_gesture) sig += "|c1";
     if (toast_visible) sig += "|" + toast_msg_;

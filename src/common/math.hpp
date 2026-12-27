@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 
 namespace swbfvr::math {
 
@@ -162,5 +163,16 @@ void compute_first_person_weapon_view_transform(const float base_transform[16],
                                                 const FirstPersonWeaponDelta& delta,
                                                 float world_scale,
                                                 float out_fp_transform[16]);
+
+// Per-eye render size: base * scale, shrunk proportionally (aspect preserved) so neither side exceeds
+// max_w / max_h, then aligned to 8 px (never above the max, never below 256). Returns true if the
+// size had to be shrunk to fit.
+bool fit_eye_size(uint32_t base_w, uint32_t base_h, float scale, uint32_t max_w, uint32_t max_h,
+                  uint32_t& out_w, uint32_t& out_h);
+
+// Rotates a movement stick vector (x right, y forward) given relative to the head so that the game,
+// which moves relative to the aim direction, moves the player where the head looks.
+// Yaws are OpenXR yaws (radians, positive = turned left).
+void rotate_move_to_aim_frame(float& x, float& y, float head_yaw_rad, float aim_yaw_rad);
 
 }  // namespace swbfvr::math

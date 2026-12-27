@@ -297,10 +297,6 @@ std::string xr_err_str(XrInstance inst, XrResult r) {
     return buf;
 }
 
-uint32_t align8(uint32_t v) {
-    return (v + 7u) & ~7u;
-}
-
 struct SwapchainTarget {
     XrSwapchain swapchain = XR_NULL_HANDLE;
     uint32_t width = 0;
@@ -561,6 +557,8 @@ struct XrTheaterSession::Impl {
     uint32_t rec_eye_h = 0;
     uint32_t max_swap_w = 16384;
     uint32_t max_swap_h = 16384;
+    bool frame_controller_ext_enabled = false;
+    bool logged_eye_clamp = false;
 
     SwapchainTarget quad_target;
     SwapchainTarget eye_targets[2];
@@ -1224,11 +1222,16 @@ struct XrTheaterSession::Impl {
                 "XR_BD_controller_interaction",
                 "XR_HTC_vive_cosmos_controller_interaction",
                 "XR_EXT_hp_mixed_reality_controller",
+                "XR_VALVE_frame_controller_interaction",
             };
+            frame_controller_ext_enabled = false;
             for (const char* opt : optional_profile_exts) {
                 for (const auto& e : exts) {
                     if (std::strcmp(e.extensionName, opt) == 0) {
                         enabled_exts.push_back(opt);
+                        if (std::strcmp(opt, "XR_VALVE_frame_controller_interaction") == 0) {
+                            frame_controller_ext_enabled = true;
+                        }
                         log::write("xr: enabling optional controller extension %s", opt);
                         break;
                     }
@@ -1355,7 +1358,7 @@ struct XrTheaterSession::Impl {
         rsci.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
         xrCreateReferenceSpace(session, &rsci, &view_space);
 
-        actions.create(instance, session);
+        actions.create(instance, session, frame_controller_ext_enabled);
 
         initialized = true;
         last_error.clear();
@@ -1377,6 +1380,7 @@ struct XrTheaterSession::Impl {
                         session_running = true;
                         start_waiter();
                         log::write("xr: xrBeginSession succeeded");
+                        actions.log_current_profiles(instance, session);
                     }
                 } else if (session_state == XR_SESSION_STATE_STOPPING && session_running) {
                     actions.stop_haptics(session);
@@ -1389,6 +1393,8 @@ struct XrTheaterSession::Impl {
                     stop_waiter();
                     session_running = false;
                 }
+            } else if (ev.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED) {
+                actions.log_current_profiles(instance, session);
             }
             ev = {XR_TYPE_EVENT_DATA_BUFFER};
         }
@@ -2079,10 +2085,16 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
             } else {
                 const uint32_t base_w = (d.rec_eye_w > 0) ? d.rec_eye_w : bb_desc.Width;
                 const uint32_t base_h = (d.rec_eye_h > 0) ? d.rec_eye_h : bb_desc.Height;
-                const uint32_t eye_w = std::min(d.max_swap_w,
-                    std::max(256u, align8(static_cast<uint32_t>(base_w * std::clamp(vr_scale, 0.25f, 1.0f)))));
-                const uint32_t eye_h = std::min(d.max_swap_h,
-                    std::max(256u, align8(static_cast<uint32_t>(base_h * std::clamp(vr_scale, 0.25f, 1.0f)))));
+                const uint32_t max_w = std::min(d.max_swap_w, 4096u);
+                const uint32_t max_h = std::min(d.max_swap_h, 4096u);
+                uint32_t eye_w = 0;
+                uint32_t eye_h = 0;
+                if (math::fit_eye_size(base_w, base_h, vr_scale, max_w, max_h, eye_w, eye_h) &&
+                    !d.logged_eye_clamp) {
+                    d.logged_eye_clamp = true;
+                    log::write("xr: eye target %ux%u * %.2f exceeded %ux%u cap -> clamped proportionally to %ux%u",
+                               base_w, base_h, vr_scale, max_w, max_h, eye_w, eye_h);
+                }
 
                 const bool ok0 = d.eye_targets[0].ensure(d.instance, d.session, device,
                                                          eye_w, eye_h, "eye0", d.last_error);
@@ -3165,12 +3177,10 @@ bool XrTheaterSession::get_target_eye_size(float vr_scale, uint32_t& out_w, uint
     if (base_w == 0 || base_h == 0) {
         return false;
     }
-    const float sc = std::clamp(vr_scale, 0.25f, 1.0f);
-    out_w = std::min(impl_->max_swap_w,
-        std::max(256u, align8(static_cast<uint32_t>(base_w * sc))));
-    out_h = std::min(impl_->max_swap_h,
-        std::max(256u, align8(static_cast<uint32_t>(base_h * sc))));
-    return true;
+    const uint32_t max_w = std::min(impl_->max_swap_w, 4096u);
+    const uint32_t max_h = std::min(impl_->max_swap_h, 4096u);
+    math::fit_eye_size(base_w, base_h, vr_scale, max_w, max_h, out_w, out_h);
+    return (out_w >= 256u && out_h >= 256u);
 }
 
 PerfWindowStats XrTheaterSession::consume_perf_window_stats() {

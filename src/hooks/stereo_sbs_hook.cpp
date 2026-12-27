@@ -454,13 +454,6 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
         }
     }
 
-    const uintptr_t wvd0 = views_begin;
-    const uintptr_t wvd1 = views_begin + kWvdSize;
-    auto copy_wvd = reinterpret_cast<WvdCopyFn>(engine::offsets::kWorldViewDescCopyFn);
-    crash::Scope crash_patched(crash::Step::BuildViewsPatched);
-    copy_wvd(wvd1, wvd0);
-    *reinterpret_cast<uintptr_t*>(wrm + engine::offsets::kWrmViewsEnd) = views_begin + 2 * kWvdSize;
-
     NativeEyeRenderTargets nrt{};
     {
         std::lock_guard<std::mutex> nlock(g_native_rt_mutex);
@@ -469,6 +462,22 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
     const bool use_native_rt =
         nrt.active && nrt.rtv[0] != 0 && nrt.rtv[1] != 0 &&
         nrt.width >= 256 && nrt.height >= 256;
+
+    if (!use_native_rt && engine::is_dec2026_build()) {
+        static std::atomic<bool> logged_skip{false};
+        if (!logged_skip.exchange(true, std::memory_order_relaxed)) {
+            log::write("stereo_sbs_hook: native eye RT not ready on Dec 2026 build; skipping half-width fallback to prevent crash");
+        }
+        g_using_native_rt.store(false, std::memory_order_relaxed);
+        return;
+    }
+
+    const uintptr_t wvd0 = views_begin;
+    const uintptr_t wvd1 = views_begin + kWvdSize;
+    auto copy_wvd = reinterpret_cast<WvdCopyFn>(engine::offsets::kWorldViewDescCopyFn);
+    crash::Scope crash_patched(crash::Step::BuildViewsPatched);
+    copy_wvd(wvd1, wvd0);
+    *reinterpret_cast<uintptr_t*>(wrm + engine::offsets::kWrmViewsEnd) = views_begin + 2 * kWvdSize;
 
     const uint16_t eye_vp_w = use_native_rt
         ? static_cast<uint16_t>(nrt.width)

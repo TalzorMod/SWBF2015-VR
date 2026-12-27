@@ -48,8 +48,11 @@ struct ControllerState {
     bool left_stick_click = false;
     bool right_stick_click = false;
     bool menu = false;
+    bool left_bumper = false;         // Dedicated L1/shoulder bumper (e.g. Steam Frame)
+    bool right_bumper = false;        // Dedicated R1/shoulder bumper (e.g. Steam Frame)
     bool thumbrest[2]{false, false};  // Left, right thumb touching the rest pad
     bool thumbrest_supported = false;
+    uint16_t raw_dpad = 0;            // Physical D-pad XINPUT_GAMEPAD_DPAD_* bits (e.g. Steam Frame)
     uint16_t dpad = 0;                // XINPUT_GAMEPAD_DPAD_* bits from StickDpadProcessor
 
     std::array<HandPose, 2> aim_poses{};
@@ -150,9 +153,10 @@ private:
 
 class ControllerActions {
 public:
-    bool create(XrInstance instance, XrSession session);
+    bool create(XrInstance instance, XrSession session, bool enable_frame_controller = false);
     void destroy();
     void poll(XrSession session, XrSpace base_space, XrTime predicted_time, ControllerState& out_state);
+    void log_current_profiles(XrInstance instance, XrSession session) const;
     // Aim poses only, for the frame being predicted. Safe to call from the frame-wait thread.
     void locate_aim_poses(XrSpace base_space, XrTime time, HandPose out[2]) const;
     void apply_haptics(XrSession session, float left_amp, float right_amp);
@@ -175,6 +179,12 @@ private:
     XrAction left_stick_click_ = XR_NULL_HANDLE;
     XrAction right_stick_click_ = XR_NULL_HANDLE;
     XrAction menu_ = XR_NULL_HANDLE;
+    XrAction left_bumper_ = XR_NULL_HANDLE;
+    XrAction right_bumper_ = XR_NULL_HANDLE;
+    XrAction dpad_up_ = XR_NULL_HANDLE;
+    XrAction dpad_down_ = XR_NULL_HANDLE;
+    XrAction dpad_left_ = XR_NULL_HANDLE;
+    XrAction dpad_right_ = XR_NULL_HANDLE;
     XrAction thumbrest_[2]{XR_NULL_HANDLE, XR_NULL_HANDLE};
     bool thumbrest_logged_ = false;
     bool thumbrest_touch_logged_ = false;

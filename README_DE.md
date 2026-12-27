@@ -1,4 +1,4 @@
-# SWBF2015-VR (`v1.1.0`) — von **TalzorMod**
+# SWBF2015-VR (`v1.2.0`) — von **TalzorMod**
 
 **Nativer DirectX-11-OpenXR-VR-Mod für *Star Wars Battlefront (2015) Ultimate Edition***
 
@@ -14,9 +14,10 @@ SWBF2015-VR ist ein eigenständiger `dinput8.dll`-Proxy-Mod für **echtes native
 ## Features
 
 - **Echtes natives Stereo-3D (`StereoSBS`) & 6DOF-Mono (`Mono6DOF`)** über `F6` / `Menu + B` mit nativen Frostbite-Pro-Auge-Rendertargets (bis `4096×3288`/Auge), asymmetrischem FOV und 100 % frame-synchronem Kamera-Tracking.
-- **In-VR-Schnellmenü (`F8` / `Menu + R3`)**: Direkt im D3D11-Stereo-Blitter gerendertes 3D-Holo-Menü (0 ms Overhead im geschlossenen Zustand). Alle wichtigen VR-, Komfort-, Waffen-Grip- und Grafik-Optionen lassen sich direkt im Headset umstellen und über **`Save swbfvr.ini`** dauerhaft speichern.
+- **In-VR-Schnellmenü (`F8` / `Menu + R3`)**: Direkt im D3D11-Stereo-Blitter gerendertes 3D-Holo-Menü (0 ms Overhead im geschlossenen Zustand). Alle wichtigen VR-, Komfort-, Bewegungsrichtungs-, HUD-Größen-, Waffen-Grip- und Grafik-Optionen lassen sich direkt im Headset umstellen und über **`Save swbfvr.ini`** dauerhaft speichern.
 - **Kopf- & 6DOF-Hand-Aiming (`F11` / `Menu + X`)**:
   - **Hand 6DOF (Cyan-Fadenkreuz)**: Freies Zielen mit dem VR-Controller inkl. Display-Time-synchronem 6DOF-1P-Waffen-Tracking (ohne Hand-Judder), live einstellbaren Griff-Offsets (`±30 cm` / `±45°`) und optionalem adaptivem Weapon-Smoothing.
+  - **Kopf-orientierte Bewegung (`Move Dir: Head / Hand`, Standard `Head`)**: Beim Laufen im Hand-Aim-Modus bewegt sich die Spielfigur dorthin, wohin du schaust — auch wenn der Blaster zur Seite zeigt.
   - **Head-Aim (Gold-Fadenkreuz)**: Zielen über Kopfbewegung.
   - **Zweihand-Griff („Virtual Stock“)**: Im Hand-Aim-Modus stabilisiert das Greifen mit der Stützhand (`Grip` im Bereich `10–65 cm` vor dem Blaster) die Ausrichtung entlang beider Hände — inkl. Haptik-Bestätigung und Sternkarten-Schutz.
   - **Horizon Lock (standardmäßig aktiv)**: Verhindert ungewolltes vertikales Kippen der Ansicht durch Stick oder Rückstoß zu Fuß (Raumjäger-Steuerung bleibt unberührt).
@@ -24,13 +25,13 @@ SWBF2015-VR ist ein eigenständiger `dinput8.dll`-Proxy-Mod für **echtes native
 - **Frostbite-Bildqualitäts-Engine**: Natives **Frostbite SMAA 1x** (oder unabhängiges **Pro-Auge-TAA**), **stereo-sicheres Single-Frame-HBAO**, höheres Geometrie-LOD (`1.35`), schärferes Textur-Mip-Bias (`-0.32`), `16×` anisotrope Filterung und optionales CAS-Sharpening.
 - **Echtes In-Game-2D-HUD in 3D-VR (`F7` / `Menu + Y`)**: Projiziert Minimap, Lebensanzeige, Blaster-Hitze, Sternkarten, Missionsziele und Menüs als schwebende 3D-Ebene (`2,2 m` Tiefe) mit automatischer Ausblendung des 2D-Mittel-Fadenkreuzes beim Zielen.
 - **VR-Komfort & Barrierefreiheit**: Exaktes **Snap-Turn** (`15°–90°`) oder **Smooth-Turn**, optionale dynamische **Komfort-Vignette**, **Linkshänder-Modus** (optional inkl. Stick-Tausch), **Sitz-/Steh-Höhenoffset** (`-0,60 m` bis `+0,60 m`), **Nahkampf-Schwung**-Geste und **Crosshair / Center Dot / Aus**-Fadenkreuz.
-- **Breite Multi-Headset-Kompatibilität & Haptik**: Entwickelt & verifiziert auf **Apple Vision Pro M5 (KRVR XR Runtime 2.0 + PSVR2 Sense)** sowie mit nativen OpenXR-Profilen für **Meta Quest 3 / 3S (Virtual Desktop VDXR / Meta Link)**, **Valve Index**, **PSVR2 PC-Adapter**, **Pico 4**, **HP Reverb G2**, **HTC Vive Cosmos** und **WMR** — inkl. vollständiger `XInputSetState` → OpenXR-Haptik.
+- **Breite Multi-Headset-Kompatibilität & Haptik**: Entwickelt & verifiziert auf **Apple Vision Pro M5 (KRVR XR Runtime 2.0 + PSVR2 Sense)** sowie mit nativen OpenXR-Profilen für **Meta Quest 3 / 3S (Virtual Desktop VDXR / Meta Link)**, **Valve Steam Frame**, **Valve Index**, **Pimax Crystal / Super**, **PSVR2 PC-Adapter**, **Pico 4**, **HP Reverb G2**, **HTC Vive Cosmos** und **WMR** — inkl. vollständiger `XInputSetState` → OpenXR-Haptik.
 
 ---
 
 ## Installation (ohne Installer)
 
-1. **`SWBF2015-VR-v1.1.0-win64.zip`** von der [Releases](../../releases)-Seite herunterladen.
+1. **`SWBF2015-VR-v1.2.0-win64.zip`** von der [Releases](../../releases)-Seite herunterladen.
 2. **`dinput8.dll`** und **`swbfvr.ini`** direkt in das Spielverzeichnis neben `starwarsbattlefront.exe` kopieren, z. B.:
    - Steam: `C:\Program Files (x86)\Steam\steamapps\common\STAR WARS Battlefront\`
    - EA App / Origin: `C:\Program Files\EA Games\STAR WARS Battlefront\`

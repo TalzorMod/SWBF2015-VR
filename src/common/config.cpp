@@ -164,6 +164,11 @@ void apply_kv(const std::string& key, const std::string& val, Config& cfg) {
         if (low == "smooth" || low == "snap") {
             cfg.turn_mode = low;
         }
+    } else if (k == "locomotion_mode") {
+        const std::string low = to_lower(trim(val));
+        if (low == "head" || low == "hand") {
+            cfg.locomotion_mode = low;
+        }
     } else if (k == "snap_turn_deg") {
         cfg.snap_turn_deg = std::clamp(parse_float(val, cfg.snap_turn_deg), 15.0f, 90.0f);
     } else if (k == "comfort_vignette") {
@@ -290,6 +295,7 @@ std::string format_default_ini(const Config& cfg) {
         << "vr_weapon_6dof = " << (cfg.vr_weapon_6dof ? 1 : 0) << "\n"
         << "vr_weapon_y_offset = " << cfg.vr_weapon_y_offset << "\n"
         << "turn_mode = " << cfg.turn_mode << "\n"
+        << "locomotion_mode = " << cfg.locomotion_mode << "\n"
         << "snap_turn_deg = " << cfg.snap_turn_deg << "\n"
         << "comfort_vignette = " << cfg.comfort_vignette << "\n"
         << "left_handed = " << (cfg.left_handed ? 1 : 0) << "\n"
@@ -372,6 +378,7 @@ Config load(const std::filesystem::path& ini_path) {
     apply_env_override("SWBFVR_VR_WEAPON_6DOF", "vr_weapon_6dof", cfg);
     apply_env_override("SWBFVR_VR_WEAPON_Y_OFFSET", "vr_weapon_y_offset", cfg);
     apply_env_override("SWBFVR_TURN_MODE", "turn_mode", cfg);
+    apply_env_override("SWBFVR_LOCOMOTION_MODE", "locomotion_mode", cfg);
     apply_env_override("SWBFVR_SNAP_TURN_DEG", "snap_turn_deg", cfg);
     apply_env_override("SWBFVR_COMFORT_VIGNETTE", "comfort_vignette", cfg);
     apply_env_override("SWBFVR_LEFT_HANDED", "left_handed", cfg);

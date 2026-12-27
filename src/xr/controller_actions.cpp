@@ -102,16 +102,16 @@ XINPUT_GAMEPAD map_to_xinput(const ControllerState& state, const XInputMappingOp
     if (state.left_stick_click) gp.wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
     if (state.right_stick_click) gp.wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
     if (state.menu) gp.wButtons |= XINPUT_GAMEPAD_START;
-    if (!opts.suppress_left_grip && state.left_grip > 0.6f) {
+    if (state.left_bumper || (!opts.suppress_left_grip && state.left_grip > 0.6f)) {
         gp.wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
     }
-    if (!opts.suppress_right_grip && state.right_grip > 0.6f) {
+    if (state.right_bumper || (!opts.suppress_right_grip && state.right_grip > 0.6f)) {
         gp.wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
     }
 
     const float lt = opts.left_handed_triggers ? state.right_trigger : state.left_trigger;
     const float rt = opts.left_handed_triggers ? state.left_trigger : state.right_trigger;
-    gp.wButtons |= state.dpad;
+    gp.wButtons |= static_cast<WORD>(state.dpad | state.raw_dpad);
     gp.bLeftTrigger = to_trigger_byte(lt);
     gp.bRightTrigger = to_trigger_byte(rt);
 
@@ -450,7 +450,7 @@ ShortcutResult ControllerShortcutProcessor::process(ControllerState& state, uint
     return res;
 }
 
-bool ControllerActions::create(XrInstance instance, XrSession session) {
+bool ControllerActions::create(XrInstance instance, XrSession session, bool enable_frame_controller) {
     XrActionSetCreateInfo set_info{XR_TYPE_ACTION_SET_CREATE_INFO};
     std::strncpy(set_info.actionSetName, "gameplay", XR_MAX_ACTION_SET_NAME_SIZE - 1);
     std::strncpy(set_info.localizedActionSetName, "Gameplay", XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE - 1);
@@ -480,6 +480,12 @@ bool ControllerActions::create(XrInstance instance, XrSession session) {
         create_action(instance, action_set_, "left_stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &left_stick_click_) &&
         create_action(instance, action_set_, "right_stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &right_stick_click_) &&
         create_action(instance, action_set_, "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &menu_) &&
+        create_action(instance, action_set_, "left_bumper", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &left_bumper_) &&
+        create_action(instance, action_set_, "right_bumper", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &right_bumper_) &&
+        create_action(instance, action_set_, "dpad_up", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_up_) &&
+        create_action(instance, action_set_, "dpad_down", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_down_) &&
+        create_action(instance, action_set_, "dpad_left", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_left_) &&
+        create_action(instance, action_set_, "dpad_right", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_right_) &&
         create_action(instance, action_set_, "left_thumbrest", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &thumbrest_[0]) &&
         create_action(instance, action_set_, "right_thumbrest", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &thumbrest_[1]) &&
         create_action(instance, action_set_, "aim_pose", XR_ACTION_TYPE_POSE_INPUT, 2, hand_paths_, &aim_pose_) &&
@@ -603,6 +609,85 @@ bool ControllerActions::create(XrInstance instance, XrSession session) {
         auto index_fallback = index_base;
         index_fallback.push_back({menu_, "/user/hand/left/input/system/click"});
         suggest_profile(instance, "/interaction_profiles/valve/index_controller", index_fallback);
+    }
+
+    // Valve Steam Frame Controller profile (XR_VALVE_frame_controller_interaction):
+    // Right controller houses the full A/B/X/Y diamond; left controller houses a physical D-pad,
+    // and both controllers have dedicated bumpers + grip squeeze. Progressively layer optional
+    // menu / shoulder / d-pad paths so a single variant mismatch never rejects the profile.
+    if (enable_frame_controller) {
+        const char* kFrameProfile = "/interaction_profiles/valve/frame_controller_valve";
+        std::vector<std::pair<XrAction, const char*>> frame_bindings = {
+            {move_, "/user/hand/left/input/thumbstick"},
+            {look_, "/user/hand/right/input/thumbstick"},
+            {left_trigger_, "/user/hand/left/input/trigger/value"},
+            {right_trigger_, "/user/hand/right/input/trigger/value"},
+            {left_grip_, "/user/hand/left/input/squeeze/value"},
+            {right_grip_, "/user/hand/right/input/squeeze/value"},
+            {a_, "/user/hand/right/input/a/click"},
+            {b_, "/user/hand/right/input/b/click"},
+            {x_, "/user/hand/right/input/x/click"},
+            {y_, "/user/hand/right/input/y/click"},
+            {left_stick_click_, "/user/hand/left/input/thumbstick/click"},
+            {right_stick_click_, "/user/hand/right/input/thumbstick/click"},
+            {aim_pose_, "/user/hand/left/input/aim/pose"},
+            {aim_pose_, "/user/hand/right/input/aim/pose"},
+            {grip_pose_, "/user/hand/left/input/grip/pose"},
+            {grip_pose_, "/user/hand/right/input/grip/pose"},
+            {haptic_, "/user/hand/left/output/haptic"},
+            {haptic_, "/user/hand/right/output/haptic"},
+        };
+        if (suggest_profile(instance, kFrameProfile, frame_bindings)) {
+            auto try_layer = [&](const std::vector<std::pair<XrAction, const char*>>& extra) -> bool {
+                auto candidate = frame_bindings;
+                candidate.insert(candidate.end(), extra.begin(), extra.end());
+                if (suggest_profile(instance, kFrameProfile, candidate)) {
+                    frame_bindings = std::move(candidate);
+                    return true;
+                }
+                return false;
+            };
+
+            const char* menu_used = "none";
+            if (try_layer({{menu_, "/user/hand/left/input/menu/click"}})) {
+                menu_used = "left/menu/click";
+            } else if (try_layer({{menu_, "/user/hand/left/input/view/click"}})) {
+                menu_used = "left/view/click";
+            } else if (try_layer({{menu_, "/user/hand/right/input/menu/click"}})) {
+                menu_used = "right/menu/click";
+            } else if (try_layer({{menu_, "/user/hand/left/input/system/click"}})) {
+                menu_used = "left/system/click";
+            }
+
+            const char* bumper_used = "none";
+            if (try_layer({{left_bumper_, "/user/hand/left/input/shoulder/click"},
+                           {right_bumper_, "/user/hand/right/input/shoulder/click"}})) {
+                bumper_used = "shoulder/click";
+            } else if (try_layer({{left_bumper_, "/user/hand/left/input/bumper/click"},
+                                  {right_bumper_, "/user/hand/right/input/bumper/click"}})) {
+                bumper_used = "bumper/click";
+            }
+
+            const char* dpad_used = "none";
+            if (try_layer({{dpad_up_, "/user/hand/left/input/dpad_up/click"},
+                           {dpad_down_, "/user/hand/left/input/dpad_down/click"},
+                           {dpad_left_, "/user/hand/left/input/dpad_left/click"},
+                           {dpad_right_, "/user/hand/left/input/dpad_right/click"}})) {
+                dpad_used = "dpad_*/click";
+            } else if (try_layer({{dpad_up_, "/user/hand/left/input/dpad/up/click"},
+                                  {dpad_down_, "/user/hand/left/input/dpad/down/click"},
+                                  {dpad_left_, "/user/hand/left/input/dpad/left/click"},
+                                  {dpad_right_, "/user/hand/left/input/dpad/right/click"}})) {
+                dpad_used = "dpad/*/click";
+            } else if (try_layer({{dpad_up_, "/user/hand/left/input/dpad/up"},
+                                  {dpad_down_, "/user/hand/left/input/dpad/down"},
+                                  {dpad_left_, "/user/hand/left/input/dpad/left"},
+                                  {dpad_right_, "/user/hand/left/input/dpad/right"}})) {
+                dpad_used = "dpad/*";
+            }
+            log::write("xr_actions: Steam Frame profile active (menu=%s bumper=%s dpad=%s)",
+                       menu_used, bumper_used, dpad_used);
+        }
     }
 
     // Khronos Simple Controller fallback
@@ -764,6 +849,19 @@ void ControllerActions::poll(XrSession session,
     any_active |= read_bool(left_stick_click_, out_state.left_stick_click);
     any_active |= read_bool(right_stick_click_, out_state.right_stick_click);
     any_active |= read_bool(menu_, out_state.menu);
+    any_active |= read_bool(left_bumper_, out_state.left_bumper);
+    any_active |= read_bool(right_bumper_, out_state.right_bumper);
+    bool dp_u = false, dp_d = false, dp_l = false, dp_r = false;
+    any_active |= read_bool(dpad_up_, dp_u);
+    any_active |= read_bool(dpad_down_, dp_d);
+    any_active |= read_bool(dpad_left_, dp_l);
+    any_active |= read_bool(dpad_right_, dp_r);
+    uint16_t raw_dp = 0;
+    if (dp_u) raw_dp |= XINPUT_GAMEPAD_DPAD_UP;
+    if (dp_d) raw_dp |= XINPUT_GAMEPAD_DPAD_DOWN;
+    if (dp_l) raw_dp |= XINPUT_GAMEPAD_DPAD_LEFT;
+    if (dp_r) raw_dp |= XINPUT_GAMEPAD_DPAD_RIGHT;
+    out_state.raw_dpad = raw_dp;
     const bool rest_l = read_bool(thumbrest_[0], out_state.thumbrest[0]);
     const bool rest_r = read_bool(thumbrest_[1], out_state.thumbrest[1]);
     out_state.thumbrest_supported = rest_l || rest_r;
@@ -803,6 +901,27 @@ void ControllerActions::poll(XrSession session,
     }
 
     out_state.active = any_active;
+}
+
+void ControllerActions::log_current_profiles(XrInstance instance, XrSession session) const {
+    if (instance == XR_NULL_HANDLE || session == XR_NULL_HANDLE) {
+        return;
+    }
+    const char* hands[2] = {"left", "right"};
+    for (int i = 0; i < 2; ++i) {
+        if (hand_paths_[i] == XR_NULL_PATH) continue;
+        XrInteractionProfileState st{XR_TYPE_INTERACTION_PROFILE_STATE};
+        if (XR_SUCCEEDED(xrGetCurrentInteractionProfile(session, hand_paths_[i], &st))) {
+            char buf[256]{};
+            uint32_t len = 0;
+            if (st.interactionProfile != XR_NULL_PATH &&
+                XR_SUCCEEDED(xrPathToString(instance, st.interactionProfile, sizeof(buf), &len, buf))) {
+                log::write("xr_actions: active %s profile -> %s", hands[i], buf);
+            } else {
+                log::write("xr_actions: active %s profile -> <none>", hands[i]);
+            }
+        }
+    }
 }
 
 void ControllerActions::locate_aim_poses(XrSpace base_space, XrTime time, HandPose out[2]) const {

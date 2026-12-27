@@ -51,6 +51,7 @@ struct Config {
     bool vr_weapon_6dof = true;         // 6DOF 1P weapon tracking via FirstPersonTransform
     float vr_weapon_y_offset = -0.12f;  // Vertical 1P weapon offset in StereoSBS (-0.40..+0.20 m)
     std::string turn_mode = "smooth";         // "smooth" | "snap"
+    std::string locomotion_mode = "head";     // "head" | "hand" (movement reference direction in Hand-Aim)
     float snap_turn_deg = 30.0f;              // Snap-turn step angle (15..90 deg)
     float comfort_vignette = 0.0f;            // Dynamic locomotion/turn vignette (0.0..0.85, 0=off)
     bool left_handed = false;                 // Left controller primary 6DOF aim & firing trigger

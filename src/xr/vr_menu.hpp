@@ -12,6 +12,7 @@ namespace swbfvr::xr {
 enum class VrMenuItemId : int {
     RenderMode = 0,
     AimMode,
+    LocomotionMode,
     AaMode,
     StereoHbao,
     VrScale,
@@ -30,6 +31,7 @@ enum class VrMenuItemId : int {
     LeftHanded,
     HeightOffset,
     VrHud,
+    VrHudScale,
     ReticleStyle,
     MeleeGesture,
     CoolingGesture,

@@ -602,4 +602,50 @@ void compute_first_person_weapon_view_transform(const float base_transform[16],
     out_fp_transform[15] = 0.0f;
 }
 
+bool fit_eye_size(uint32_t base_w, uint32_t base_h, float scale, uint32_t max_w, uint32_t max_h,
+                  uint32_t& out_w, uint32_t& out_h) {
+    if (base_w == 0 || base_h == 0 || max_w < 256 || max_h < 256) {
+        out_w = 0;
+        out_h = 0;
+        return false;
+    }
+    const double sc = static_cast<double>(std::clamp(scale, 0.25f, 1.0f));
+    double w = static_cast<double>(base_w) * sc;
+    double h = static_cast<double>(base_h) * sc;
+    const uint32_t cap_w = max_w & ~7u;
+    const uint32_t cap_h = max_h & ~7u;
+    bool shrunk = false;
+    if (w > static_cast<double>(cap_w) || h > static_cast<double>(cap_h)) {
+        const double fit = std::min(static_cast<double>(cap_w) / w, static_cast<double>(cap_h) / h);
+        w *= fit;
+        h *= fit;
+        shrunk = true;
+    }
+    auto snap8 = [](double v, uint32_t cap) -> uint32_t {
+        const uint32_t r = static_cast<uint32_t>(std::lround(v));
+        const uint32_t a = (r + 4u) & ~7u;
+        return std::clamp(a, 256u, cap);
+    };
+    out_w = snap8(w, cap_w);
+    out_h = snap8(h, cap_h);
+    return shrunk;
+}
+
+void rotate_move_to_aim_frame(float& x, float& y, float head_yaw_rad, float aim_yaw_rad) {
+    if (!std::isfinite(x) || !std::isfinite(y) ||
+        !std::isfinite(head_yaw_rad) || !std::isfinite(aim_yaw_rad)) {
+        return;
+    }
+    const float delta = wrap_angle_pi(head_yaw_rad - aim_yaw_rad);
+    if (std::fabs(delta) < 1e-4f) {
+        return;
+    }
+    const float c = std::cos(delta);
+    const float s = std::sin(delta);
+    const float nx = x * c - y * s;
+    const float ny = x * s + y * c;
+    x = std::clamp(nx, -1.0f, 1.0f);
+    y = std::clamp(ny, -1.0f, 1.0f);
+}
+
 }  // namespace swbfvr::math

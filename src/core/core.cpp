@@ -66,6 +66,7 @@ bool g_prev_f11 = false;
 
 bool g_prev_aim_live = false;
 bool g_prev_two_handed = false;
+bool g_prev_raw_dpad_down = false;
 bool g_suppress_b_after_menu_close = false;
 uint64_t g_prev_respawn_count = 0;
 uint64_t g_last_perf_log_ms = 0;
@@ -368,6 +369,16 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
             log::write("menu: aim_mode -> %s", next_am.c_str());
             break;
         }
+        case xr::VrMenuItemId::LocomotionMode: {
+            std::string next_lm;
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                g_cfg.locomotion_mode = (g_cfg.locomotion_mode == "hand") ? "head" : "hand";
+                next_lm = g_cfg.locomotion_mode;
+            }
+            log::write("menu: locomotion_mode -> %s", next_lm.c_str());
+            break;
+        }
         case xr::VrMenuItemId::AaMode: {
             const char* order[4] = {"smaa", "taa", "fxaa", "none"};
             std::string next_aa;
@@ -543,6 +554,18 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
         case xr::VrMenuItemId::VrHud:
             trigger_toggle_hud("menu:VrHud");
             break;
+        case xr::VrMenuItemId::VrHudScale: {
+            float sc = 1.0f;
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                const float stepped = std::round((g_cfg.vr_hud_scale + dir * 0.10f) * 10.0f) / 10.0f;
+                g_cfg.vr_hud_scale = std::clamp(stepped, 0.50f, 2.00f);
+                sc = g_cfg.vr_hud_scale;
+            }
+            g_xr.set_vr_hud_scale(sc);
+            log::write("menu: vr_hud_scale -> %.2f", sc);
+            break;
+        }
         case xr::VrMenuItemId::ReticleStyle: {
             bool ret_en = true;
             int style_i = 0;
@@ -1932,6 +1955,11 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
                                                                                          : "right");
             }
         }
+        const bool raw_dpad_down = (ctrl.raw_dpad & XINPUT_GAMEPAD_DPAD_DOWN) != 0;
+        if (raw_dpad_down && !g_prev_raw_dpad_down && !g_vr_menu.is_open() && hooks::get_head_aim_state().live) {
+            trigger_toggle_first_person("pad:RawDPad-Down");
+        }
+        g_prev_raw_dpad_down = raw_dpad_down;
         if (sc_res.emit_menu_start_pulse && !g_vr_menu.is_open()) {
             hooks::pulse_virtual_buttons(XINPUT_GAMEPAD_START, 140);
         }
@@ -2024,6 +2052,19 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
 
             // Snap-Turn vs Smooth-Turn
             const bool swap_sticks = map_opts.left_handed_swap_sticks;
+            // Head-oriented locomotion: rotate movement stick from head frame into Frostbite aim frame
+            // so pushing forward always moves where the player is looking even while aiming elsewhere.
+            if (in_vr_gameplay && aim_st.is_hand && cfg_copy.locomotion_mode == "head") {
+                float head_yaw = 0.0f;
+                float head_pitch = 0.0f;
+                if (g_xr.get_latest_head_euler(head_yaw, head_pitch)) {
+                    if (swap_sticks) {
+                        math::rotate_move_to_aim_frame(ctrl.look_x, ctrl.look_y, head_yaw, aim_st.applied_yaw);
+                    } else {
+                        math::rotate_move_to_aim_frame(ctrl.move_x, ctrl.move_y, head_yaw, aim_st.applied_yaw);
+                    }
+                }
+            }
             const float raw_turn_x = swap_sticks ? ctrl.move_x : ctrl.look_x;
             const float raw_move_x = swap_sticks ? ctrl.look_x : ctrl.move_x;
             const float raw_move_y = swap_sticks ? ctrl.look_y : ctrl.move_y;
@@ -2158,8 +2199,9 @@ void start() {
                loaded.world_scale, loaded.ipd_scale, loaded.culling_fov,
                loaded.vr_delay, loaded.stereo_delay, loaded.stereo_asym_fov ? "asym" : "sym");
 
-    log::write("config: horizon_lock=%d thumbrest_dpad=%d weapon_smoothing=%d grip=(%.2f,%.2f,%.2f)",
-               loaded.horizon_lock ? 1 : 0, loaded.thumbrest_dpad ? 1 : 0, loaded.weapon_smoothing,
+    log::write("config: horizon_lock=%d locomotion=%s thumbrest_dpad=%d weapon_smoothing=%d grip=(%.2f,%.2f,%.2f)",
+               loaded.horizon_lock ? 1 : 0, loaded.locomotion_mode.c_str(),
+               loaded.thumbrest_dpad ? 1 : 0, loaded.weapon_smoothing,
                loaded.grip_right_m, loaded.grip_up_m, loaded.grip_forward_m);
 
     if (!loaded.enabled) {

@@ -1631,6 +1631,99 @@ void test_v013_comfort_twohanded_gestures_and_menu() {
     }
 }
 
+void test_v120_pimax_locomotion_hud_steamframe() {
+    // 1. Pimax Crystal Super proportional eye clamp (<= 4096, aspect preserved, 8-px aligned)
+    {
+        uint32_t w = 0, h = 0;
+        const bool shrunk = swbfvr::math::fit_eye_size(6240, 6280, 0.85f, 4096, 4096, w, h);
+        check(shrunk, "Pimax Crystal Super 6240x6280*0.85 triggers proportional shrink");
+        check(w <= 4096 && h <= 4096 && (w % 8u) == 0u && (h % 8u) == 0u,
+              "Clamped eye size is <=4096 and 8-px aligned");
+        check(h == 4096 && w >= 4064 && w <= 4072,
+              "Clamped Pimax aspect ratio preserved (~4072x4096)");
+
+        uint32_t avp_w = 0, avp_h = 0;
+        const bool avp_shrunk = swbfvr::math::fit_eye_size(4096, 3288, 0.90f, 4096, 4096, avp_w, avp_h);
+        check(!avp_shrunk && avp_w == 3688 && avp_h == 2960,
+              "Vision Pro 4096x3288*0.90 stays exact 3688x2960 without shrinking");
+
+        uint32_t tiny_w = 0, tiny_h = 0;
+        swbfvr::math::fit_eye_size(640, 480, 0.25f, 4096, 4096, tiny_w, tiny_h);
+        check(tiny_w >= 256 && tiny_h >= 256, "Minimum 256-px eye dimension enforced");
+    }
+
+    // 2. Head-oriented locomotion rotation into aim frame
+    {
+        constexpr float kHalfPi = 1.5707963268f;
+        // Looking straight (head=0), pointing blaster 90 deg right (aim=-pi/2):
+        // pushing stick forward (0,+1) must strafe left (-1,0) in aim frame = world forward.
+        float x = 0.0f, y = 1.0f;
+        swbfvr::math::rotate_move_to_aim_frame(x, y, 0.0f, -kHalfPi);
+        check(near_f(x, -1.0f, 1e-4f) && near_f(y, 0.0f, 1e-4f),
+              "Head forward with right-aimed blaster -> strafe left in aim frame");
+
+        // Looking 90 deg right (head=-pi/2), pointing blaster straight (aim=0):
+        // pushing stick forward (0,+1) must strafe right (+1,0) in aim frame = head forward.
+        x = 0.0f; y = 1.0f;
+        swbfvr::math::rotate_move_to_aim_frame(x, y, -kHalfPi, 0.0f);
+        check(near_f(x, 1.0f, 1e-4f) && near_f(y, 0.0f, 1e-4f),
+              "Head right with forward-aimed blaster -> strafe right in aim frame");
+
+        // Looking 90 deg left (head=+pi/2), pointing blaster straight (aim=0):
+        x = 0.0f; y = 1.0f;
+        swbfvr::math::rotate_move_to_aim_frame(x, y, kHalfPi, 0.0f);
+        check(near_f(x, -1.0f, 1e-4f) && near_f(y, 0.0f, 1e-4f),
+              "Head left with forward-aimed blaster -> strafe left in aim frame");
+
+        // Identity when head == aim
+        x = 0.35f; y = -0.75f;
+        swbfvr::math::rotate_move_to_aim_frame(x, y, 0.42f, 0.42f);
+        check(near_f(x, 0.35f, 1e-4f) && near_f(y, -0.75f, 1e-4f),
+              "Identity move vector when head yaw == aim yaw");
+    }
+
+    // 3. Steam Frame dedicated shoulder bumpers + physical raw_dpad mapping
+    {
+        swbfvr::xr::ControllerState st{};
+        st.active = true;
+        st.left_bumper = true;
+        st.right_bumper = true;
+        st.raw_dpad = XINPUT_GAMEPAD_DPAD_UP;
+        swbfvr::xr::XInputMappingOptions opts{};
+        opts.suppress_left_grip = true;  // Two-handed grip suppresses squeeze, NOT physical bumper
+        opts.suppress_right_grip = true;
+        const XINPUT_GAMEPAD gp = swbfvr::xr::map_to_xinput(st, opts);
+        check((gp.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0,
+              "Physical left bumper maps to LB even when grip suppressed");
+        check((gp.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0,
+              "Physical right bumper maps to RB even when grip suppressed");
+        check((gp.wButtons & XINPUT_GAMEPAD_DPAD_UP) != 0,
+              "Physical raw_dpad maps directly to XInput D-Pad");
+    }
+
+    // 4. Config round-trip for locomotion_mode + vr_hud_scale + VR Menu re-render on change
+    {
+        swbfvr::config::Config def{};
+        check(def.locomotion_mode == "head", "Default locomotion_mode is head");
+        def.locomotion_mode = "hand";
+        def.vr_hud_scale = 1.40f;
+        const std::string ini = swbfvr::config::format_default_ini(def);
+        swbfvr::config::Config reloaded{};
+        swbfvr::config::parse_ini(ini, reloaded);
+        check(reloaded.locomotion_mode == "hand", "Round-trip locomotion_mode=hand");
+        check(near_f(reloaded.vr_hud_scale, 1.40f, 1e-3f), "Round-trip vr_hud_scale=1.40");
+
+        swbfvr::xr::VrMenu menu;
+        menu.set_open(true, 1000);
+        swbfvr::xr::VrMenuDisplayState disp{};
+        check(menu.render_if_needed(disp, 1000), "Initial v1.2 menu render");
+        disp.cfg.locomotion_mode = "hand";
+        check(menu.render_if_needed(disp, 1050), "Menu re-renders when locomotion_mode changes");
+        disp.cfg.vr_hud_scale = 1.50f;
+        check(menu.render_if_needed(disp, 1100), "Menu re-renders when vr_hud_scale changes");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1652,6 +1745,7 @@ int main() {
     test_weapon_grip_and_sync();
     test_frostbite_quality_controls();
     test_v013_comfort_twohanded_gestures_and_menu();
+    test_v120_pimax_locomotion_hud_steamframe();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "FAILED %d unit tests\n", g_failures);
