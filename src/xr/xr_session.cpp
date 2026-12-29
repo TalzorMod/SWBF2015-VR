@@ -2867,7 +2867,8 @@ bool XrTheaterSession::get_latest_aim_euler(bool use_hand,
 
 bool XrTheaterSession::get_weapon_hand_pose(float hand_pitch_offset_deg,
                                             WeaponHandPose& out_pose,
-                                            const HeadAimTracking* override_aim) const {
+                                            const HeadAimTracking* override_aim,
+                                            bool newest_hands) const {
     out_pose = WeaponHandPose{};
     if (!impl_) return false;
     const HeadAimTracking aim = override_aim ? *override_aim : impl_->query_head_aim();
@@ -2876,12 +2877,13 @@ bool XrTheaterSession::get_weapon_hand_pose(float hand_pitch_offset_deg,
         return false;
     }
     out_pose.anchor_pos = impl_->effective_anchor(impl_->cam_anchor_pos);
-    out_pose.head_pos = impl_->shot_valid ? impl_->shot_head_pos : impl_->cam_head_pos;
+    const bool as_drawn = impl_->shot_valid && !newest_hands;
+    out_pose.head_pos = as_drawn ? impl_->shot_head_pos : impl_->cam_head_pos;
     out_pose.head_valid = true;
     out_pose.aim_yaw_rad = aim.live ? aim.applied_yaw : impl_->cam_anchor_yaw;
     out_pose.aim_pitch_rad = aim.live ? aim.applied_pitch : 0.0f;
     out_pose.is_hand_aim = aim.live && aim.is_hand;
-    if (!impl_->resolve_primary_hand_locked(impl_->shot_valid ? impl_->shot_hands : impl_->cam_hands, hand_pitch_offset_deg,
+    if (!impl_->resolve_primary_hand_locked(as_drawn ? impl_->shot_hands : impl_->cam_hands, hand_pitch_offset_deg,
                                             out_pose.hand_pos, out_pose.hand_orient,
                                             out_pose.two_handed, out_pose.left_handed)) {
         out_pose.valid = false;

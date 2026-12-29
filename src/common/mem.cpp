@@ -99,6 +99,17 @@ bool safe_read(uintptr_t addr, void* out_buf, size_t len) {
            read_bytes == len;
 }
 
+bool safe_write(uintptr_t addr, const void* buf, size_t len) {
+    if (addr == 0 || buf == nullptr || len == 0) {
+        return false;
+    }
+    using Fn = LONG(WINAPI*)(HANDLE, PVOID, const void*, SIZE_T, SIZE_T*);
+    static const Fn fn = reinterpret_cast<Fn>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtWriteVirtualMemory")));
+    SIZE_T n = 0;
+    return fn && fn(GetCurrentProcess(), reinterpret_cast<PVOID>(addr), buf, len, &n) >= 0 && n == len;
+}
+
 ModuleInfo get_main_module_info() {
     ModuleInfo info{};
     HMODULE mod = GetModuleHandleW(nullptr);

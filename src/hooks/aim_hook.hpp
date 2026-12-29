@@ -45,6 +45,10 @@ void set_head_aim_active(bool active);
 // changes, so stick, mouse or recoil can't leave the view tilted.
 void set_horizon_lock(bool enabled);
 float next_aim_pitch(float current, float source, float source_delta, bool delta_valid, float sign, bool locked);
+// Limits how fast the game itself may turn the aim (stick turning speeds up while held, without a firm limit).
+void set_max_turn_speed(float deg_per_s);
+float cap_turn(float yaw_delta, float dt_s, float max_deg_per_s);
+std::string format_turning();
 void request_aim_recenter();
 void add_snap_turn_yaw(float openxr_yaw_delta_rad);
 void set_head_aim_signs(float yaw_sign, float pitch_sign);
@@ -58,6 +62,15 @@ struct AimRecord {
     float applied_pitch = 0.0f;
 };
 enum class AimMatch { None, Newest, Older, Between };
+// The newest aim updates, first = latest, with the time step and turn the game used for it.
+struct AimTrail {
+    AimRecord records[3]{};
+    int count = 0;
+    float dt_s = 0.0f;
+    float game_turn = 0.0f;
+    uint32_t updates = 0;
+};
+AimTrail latest_aim_trail();
 // Finds which update (records[0] = newest) a game camera with these angles was built from.
 AimMatch match_aim_record(const AimRecord* records, size_t count, float cam_yaw, float cam_pitch, AimRecord& out);
 // While alive, get_head_aim_state() on this thread reports the aim matching `game_transform`.

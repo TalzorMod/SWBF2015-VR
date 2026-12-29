@@ -1,6 +1,7 @@
 #include "hooks/aim_hook.hpp"
 
 #include "common/crash.hpp"
+#include "hooks/muzzle.hpp"
 #include "common/log.hpp"
 #include "common/math.hpp"
 #include "common/mem.hpp"
@@ -32,6 +33,11 @@ AimPoseProvider g_provider;
 std::atomic<bool> g_active{false};
 std::atomic<bool> g_recenter_pending{false};
 std::atomic<bool> g_horizon_lock{true};
+float g_last_dt = 0.0f;         // Under g_state_mutex
+float g_last_game_turn = 0.0f;
+std::atomic<float> g_max_turn{180.0f};
+std::atomic<float> g_turn_peak{0.0f};       // Fastest turn the game asked for since the last log line, deg/s
+std::atomic<uint32_t> g_turn_capped{0};
 
 constexpr float kMaxPitchRad = 1.466f;  // ~84 deg (AimAssist clamps to ~85 deg)
 std::atomic<uint64_t> g_hits{0};
@@ -63,17 +69,14 @@ thread_local bool tl_have_match = false;
 thread_local AimRecord tl_match{};
 
 bool safe_write_float(uintptr_t addr, float value) {
-    SIZE_T written = 0;
-    return WriteProcessMemory(GetCurrentProcess(),
-                              reinterpret_cast<LPVOID>(addr),
-                              &value,
-                              sizeof(value),
-                              &written) != FALSE &&
-           written == sizeof(value);
+    return mem::safe_write(addr, &value, sizeof(value));
 }
 
 void detour_aim_assist_update(uintptr_t aimer, uintptr_t ctx) {
     crash::Scope crash_scope(crash::Step::AimUpdate);
+    float yaw_before = 0.0f;
+    const bool have_before = aimer != 0 && mem::safe_read(aimer + engine::offsets::kAimAssistYaw, &yaw_before, sizeof(yaw_before)) &&
+                             std::isfinite(yaw_before);
     g_orig_aim_update(aimer, ctx);
 
     g_hits.fetch_add(1, std::memory_order_relaxed);
@@ -99,6 +102,12 @@ void detour_aim_assist_update(uintptr_t aimer, uintptr_t ctx) {
         return;
     }
 
+    // Runs after the lock below is released.
+    struct Notify {
+        uintptr_t aimer;
+        const AimSourceSample& src;
+        ~Notify() { muzzle::on_aim_update(aimer, src.yaw_rad, src.pitch_rad, src.is_hand && src.hand_tracked); }
+    } notify{aimer, src};
     std::lock_guard<std::mutex> lock(g_state_mutex);
     float cur_yaw = 0.0f;
     float cur_pitch = 0.0f;
@@ -106,6 +115,27 @@ void detour_aim_assist_update(uintptr_t aimer, uintptr_t ctx) {
         !mem::safe_read(aimer + engine::offsets::kAimAssistPitch, &cur_pitch, sizeof(cur_pitch)) ||
         !std::isfinite(cur_yaw) || !std::isfinite(cur_pitch)) {
         return;
+    }
+
+    // The update's own time step and stick, as the game passed them in.
+    float input[5]{};
+    bool capped = false;
+    if (have_before && mem::safe_read(ctx, input, sizeof(input)) && input[0] > 0.0005f && input[0] < 0.2f) {
+        const float turned = math::wrap_angle_pi(cur_yaw - yaw_before);
+        g_last_dt = input[0];
+        g_last_game_turn = turned;
+        const float allowed = cap_turn(turned, input[0], g_max_turn.load(std::memory_order_relaxed));
+        g_turn_peak.store(std::max(g_turn_peak.load(std::memory_order_relaxed), std::fabs(turned) / input[0] * 57.29578f),
+                          std::memory_order_relaxed);
+        if (allowed != turned) {
+            cur_yaw = math::wrap_angle_2pi(yaw_before + allowed);
+            capped = true;
+            g_turn_capped.fetch_add(1, std::memory_order_relaxed);
+        }
+        // The game's speed-up timer only runs down as fast as it ran up. Clear it when the stick is let go.
+        if (engine::is_dec2026_build() && std::fabs(input[3]) < 0.02f && std::fabs(input[4]) < 0.02f) {
+            safe_write_float(aimer + engine::offsets::kAimAssistTurnTimer, 0.0f);
+        }
     }
 
     const bool recenter = g_recenter_pending.exchange(false, std::memory_order_relaxed);
@@ -155,7 +185,7 @@ void detour_aim_assist_update(uintptr_t aimer, uintptr_t ctx) {
         const float dpitch = src.pitch_rad - g_prev_hmd_pitch;
         const bool valid_hmd = (std::fabs(dyaw) < 1.5f && std::fabs(dpitch) < 1.5f);
         const bool locked = g_horizon_lock.load(std::memory_order_relaxed);
-        if (valid_hmd || locked || std::fabs(snap_yaw) > 1e-5f) {
+        if (valid_hmd || locked || capped || std::fabs(snap_yaw) > 1e-5f) {
             const float eff_dyaw = (valid_hmd ? dyaw : 0.0f) + snap_yaw;
             cur_yaw = math::wrap_angle_2pi(cur_yaw + g_yaw_sign * eff_dyaw);
             cur_pitch = next_aim_pitch(cur_pitch, src.pitch_rad, dpitch, valid_hmd, g_pitch_sign, locked);
@@ -219,6 +249,18 @@ AimMatch match_aim_record(const AimRecord* records, size_t count, float cam_yaw,
     return best <= kMaxError ? kind : AimMatch::None;
 }
 
+AimTrail latest_aim_trail() {
+    AimTrail t{};
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    if (!g_live_valid) return t;
+    t.count = static_cast<int>(std::min<size_t>(g_history_count, 3));
+    for (int i = 0; i < t.count; ++i) t.records[i] = g_history[i];
+    t.dt_s = g_last_dt;
+    t.game_turn = g_last_game_turn;
+    t.updates = static_cast<uint32_t>(g_hits.load(std::memory_order_relaxed));
+    return t;
+}
+
 CameraAimScope::CameraAimScope(const float tf[16]) {
     const float yaw = std::atan2(tf[8], tf[10]);
     const float pitch = std::atan2(-tf[9], std::hypot(tf[8], tf[10]));
@@ -237,6 +279,19 @@ std::string format_aim_sync() {
     std::snprintf(b, sizeof(b), "aim_sync=new:%llu/old:%llu/mid:%llu/none:%llu",
                   static_cast<unsigned long long>(g_match_counts[1].load()), static_cast<unsigned long long>(g_match_counts[2].load()),
                   static_cast<unsigned long long>(g_match_counts[3].load()), static_cast<unsigned long long>(g_match_counts[0].load()));
+    return b;
+}
+
+void set_max_turn_speed(float deg_per_s) { g_max_turn.store(deg_per_s, std::memory_order_relaxed); }
+
+float cap_turn(float yaw_delta, float dt_s, float max_deg_per_s) {
+    const float limit = max_deg_per_s * 0.0174532925f * dt_s;
+    return std::clamp(yaw_delta, -limit, limit);
+}
+
+std::string format_turning() {
+    char b[64]{};
+    std::snprintf(b, sizeof(b), "turn_peak=%.0f capped=%u", g_turn_peak.exchange(0.0f), g_turn_capped.exchange(0));
     return b;
 }
 

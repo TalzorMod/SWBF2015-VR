@@ -7,9 +7,11 @@
 #include "common/mem.hpp"
 #include "common/version.hpp"
 #include "control/pipe_server.hpp"
+#include "engine/firing_data.hpp"
 #include "engine/frostbite.hpp"
 #include "hooks/aim_hook.hpp"
 #include "hooks/camera_hook.hpp"
+#include "hooks/muzzle.hpp"
 #include "hooks/present_hook.hpp"
 #include "hooks/sky_hook.hpp"
 #include "hooks/stereo_sbs_hook.hpp"
@@ -30,6 +32,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 
 namespace swbfvr::core {
 
@@ -76,6 +79,7 @@ uint64_t g_snap_vignette_until_ms = 0;
 std::atomic<bool> g_logged_cam_state{false};
 xr::ControllerShortcutProcessor g_shortcuts;
 xr::StickDpadProcessor g_stick_dpad;
+config::WeaponOffsetSwitcher g_weapon_offsets;  // Guarded by g_cfg_mutex
 xr::SnapTurnProcessor g_snap_turn;
 xr::PhysicalGestureDetector g_gestures;
 xr::VrMenu g_vr_menu;
@@ -174,7 +178,7 @@ void switch_mode(xr::RenderMode next_mode) {
         const int active_delay = (prev == xr::RenderMode::StereoAER) ? xr_st.stereo_delay : xr_st.vr_delay;
         const std::string sbs_extra =
             (prev == xr::RenderMode::StereoSBS || prev == xr::RenderMode::Mono6DOF)
-                ? (" | " + hooks::format_aim_sync() + " | " + hooks::format_sbs_status() + " | " + hooks::format_sky_status())
+                ? (" | " + hooks::format_aim_sync() + " | " + hooks::format_turning() + " | " + hooks::format_sbs_status() + " | " + hooks::format_sky_status())
                 : std::string();
         log::write("core: leave %s -> fps=%.1f frame=%.2fms (game=%.2f wait=%.2f blit=%.2f end=%.2f dxgi=%.2f) max=%.1fms(g=%.1f) spikes(>16=%u,>25=%u) period=%.2fms q=%u(drop=%llu miss=%llu) delay=%d eye=%ux%u%s",
                    mode_name(prev), xr_st.avg_fps, xr_st.avg_frame_ms,
@@ -330,9 +334,41 @@ const char* menu_mode_label(xr::RenderMode m) {
     return "Theater";
 }
 
+bool g_menu_changed = false;   // Settings changed in the menu since the last save
+bool g_menu_was_open = false;
+
+// Saves what was changed once the menu closes, whichever way it was closed.
+void save_after_menu_close() {
+    const bool open = g_vr_menu.is_open();
+    const bool closed = g_menu_was_open && !open;
+    g_menu_was_open = open;
+    if (!closed || !g_menu_changed || g_ini_path.empty()) return;
+    g_menu_changed = false;
+    config::Config snap{};
+    {
+        std::lock_guard<std::mutex> lock(g_cfg_mutex);
+        snap = g_weapon_offsets.for_saving(g_cfg);
+    }
+    // Off the render thread, so a slow disk can't cause a hitch.
+    std::thread([snap, path = g_ini_path] {
+        static std::mutex busy;
+        std::lock_guard<std::mutex> lock(busy);
+        log::write("menu: closed, settings saved -> %s", config::save(path, snap) ? "OK" : "FAILED");
+    }).detach();
+}
+
 void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
     if (!act.adjust) {
         return;
+    }
+    // Between guns, an adjustment could land on the wrong one.
+    if (act.item >= xr::VrMenuItemId::WeaponOwn && act.item <= xr::VrMenuItemId::MuzzleRight &&
+        act.item != xr::VrMenuItemId::FireFromGun && hooks::muzzle::weapon_pending()) {
+        g_vr_menu.set_toast("ONE MOMENT: CHECKING YOUR GUN", now_ms, 1500u);
+        return;
+    }
+    if (act.item != xr::VrMenuItemId::RenderMode && act.item != xr::VrMenuItemId::Recenter) {
+        g_menu_changed = (act.item != xr::VrMenuItemId::SaveConfig);
     }
     const int dir = (act.delta < 0) ? -1 : 1;
     switch (act.item) {
@@ -428,6 +464,16 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
             log::write("menu: turn_mode -> %s", tm.c_str());
             break;
         }
+        case xr::VrMenuItemId::TurnSpeed: {
+            float spd = 180.0f;
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                g_cfg.turn_speed_deg = std::clamp(std::round(g_cfg.turn_speed_deg / 10.0f + dir) * 10.0f, 30.0f, 360.0f);
+                spd = g_cfg.turn_speed_deg;
+            }
+            log::write("menu: turn_speed_deg -> %.0f", spd);
+            break;
+        }
         case xr::VrMenuItemId::SnapAngle: {
             constexpr float kAngles[5] = {15.0f, 30.0f, 45.0f, 60.0f, 90.0f};
             float next_deg = 30.0f;
@@ -482,6 +528,22 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
             log::write("menu: comfort_vignette -> %.2f", next_v);
             break;
         }
+        case xr::VrMenuItemId::WeaponOwn: {
+            bool ok = false;
+            bool own = false;
+            std::string wname;
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                ok = g_weapon_offsets.set_own(g_cfg, !g_weapon_offsets.has_own(g_cfg));
+                own = g_weapon_offsets.has_own(g_cfg);
+                wname = g_weapon_offsets.weapon();
+            }
+            log::write("menu: offsets for %s -> %s", wname.c_str(), own ? "own" : "shared");
+            if (!ok) {
+                g_vr_menu.set_toast("WEAPON NOT RECOGNISED YET", now_ms, 2200u);
+            }
+            break;
+        }
         case xr::VrMenuItemId::GripRight:
         case xr::VrMenuItemId::GripUp:
         case xr::VrMenuItemId::GripForward:
@@ -507,6 +569,38 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
             }
             log::write("menu: grip -> right=%.2f up=%.2f fwd=%.2f angle=%.0f", c.grip_right_m, c.grip_up_m,
                        c.grip_forward_m, c.hand_pitch_offset_deg);
+            break;
+        }
+        case xr::VrMenuItemId::FireFromGun:
+        case xr::VrMenuItemId::MuzzleForward:
+        case xr::VrMenuItemId::MuzzleUp:
+        case xr::VrMenuItemId::MuzzleRight: {
+            config::Config c{};
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                if (act.item == xr::VrMenuItemId::FireFromGun) {
+                    g_cfg.fire_from_gun = !g_cfg.fire_from_gun;
+                } else if (act.item == xr::VrMenuItemId::MuzzleForward) {
+                    g_cfg.muzzle_forward_m = std::clamp(std::round(g_cfg.muzzle_forward_m * 100.0f + 5.0f * dir) / 100.0f, 0.0f, 1.5f);
+                } else if (act.item == xr::VrMenuItemId::MuzzleRight) {
+                    g_cfg.muzzle_right_m = std::clamp(std::round(g_cfg.muzzle_right_m * 100.0f + dir) / 100.0f, -0.30f, 0.30f);
+                } else {
+                    g_cfg.muzzle_up_m = std::clamp(std::round(g_cfg.muzzle_up_m * 100.0f + dir) / 100.0f, -0.30f, 0.30f);
+                }
+                c = g_cfg;
+            }
+            log::write("menu: fire_from_gun=%d muzzle fwd=%.2f up=%.2f right=%.2f",
+                       c.fire_from_gun ? 1 : 0, c.muzzle_forward_m, c.muzzle_up_m, c.muzzle_right_m);
+            break;
+        }
+        case xr::VrMenuItemId::ArmSync: {
+            int sync_mode = 1;
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                g_cfg.arm_sync = (g_cfg.arm_sync + dir + 4) % 4;
+                sync_mode = g_cfg.arm_sync;
+            }
+            log::write("menu: arm_sync -> %d", sync_mode);
             break;
         }
         case xr::VrMenuItemId::WeaponSmoothing: {
@@ -622,7 +716,7 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
             config::Config snap{};
             {
                 std::lock_guard<std::mutex> lock(g_cfg_mutex);
-                snap = g_cfg;
+                snap = g_weapon_offsets.for_saving(g_cfg);
             }
             const bool ok = !g_ini_path.empty() && config::save(g_ini_path, snap);
             log::write("menu: save_config -> %s (%ls)", ok ? "OK" : "FAILED", g_ini_path.c_str());
@@ -690,7 +784,7 @@ std::string handle_pipe_command(const std::string& raw_cmd) {
         config::Config snap{};
         {
             std::lock_guard<std::mutex> lock(g_cfg_mutex);
-            snap = g_cfg;
+            snap = g_weapon_offsets.for_saving(g_cfg);
         }
         const bool ok = !g_ini_path.empty() && config::save(g_ini_path, snap);
         log::write("pipe: save_config -> %s", ok ? "OK" : "FAILED");
@@ -1815,7 +1909,22 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
 
     hooks::set_virtual_gamepad_enabled(cfg_copy.virtual_gamepad);
     hooks::set_horizon_lock(cfg_copy.horizon_lock);
+    hooks::set_arm_sync(cfg_copy.arm_sync);
+    hooks::set_max_turn_speed(cfg_copy.turn_speed_deg);
     g_xr.set_weapon_smoothing(cfg_copy.weapon_smoothing);
+    {
+        const std::string weapon = hooks::muzzle::current_weapon();
+        std::lock_guard<std::mutex> lock(g_cfg_mutex);
+        if (weapon != g_weapon_offsets.weapon()) {
+            const bool changed = g_weapon_offsets.select(g_cfg, weapon);
+            log::write("core: offsets for %s: %s", weapon.c_str(), g_weapon_offsets.has_own(g_cfg) ? "own" : "shared");
+            if (changed) {
+                config::set_offsets(cfg_copy, config::get_offsets(g_cfg));
+            }
+        }
+    }
+    hooks::muzzle::set_settings({cfg_copy.fire_from_gun, cfg_copy.muzzle_right_m, cfg_copy.muzzle_up_m, cfg_copy.muzzle_forward_m});
+    hooks::muzzle::on_tick(mode != xr::RenderMode::Theater && hooks::get_head_aim_state().live);
 
     if (mode != xr::RenderMode::Theater && (hooks::get_present_count() % 60u) == 0u) {
         engine::enforce_resolution_scale(target_rs);
@@ -1892,7 +2001,7 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
             const auto spikes = g_xr.consume_perf_window_stats();
             const std::string sbs_extra =
                 (mode == xr::RenderMode::StereoSBS || mode == xr::RenderMode::Mono6DOF)
-                    ? (" | " + hooks::format_aim_sync() + " | " + hooks::format_sbs_status())
+                    ? (" | " + hooks::format_aim_sync() + " | " + hooks::format_turning() + " | " + hooks::format_sbs_status())
                     : std::string();
             log::write("core: perf[%s] fps=%.1f frame=%.2fms (game=%.2f wait=%.2f blit=%.2f end=%.2f dxgi=%.2f) max=%.1fms(g=%.1f) spikes(>16=%u,>25=%u) period=%.2fms q=%u(drop=%llu miss=%llu) eye=%ux%u aa=%s hbao=%d aim_live=%d%s",
                        mode_name(mode), xr_st.avg_fps, xr_st.avg_frame_ms,
@@ -1925,6 +2034,12 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
         disp.eye_h = xr_snap.eye_height;
         disp.two_handed_active = xr_snap.two_handed_active;
         disp.cfg = cfg_copy;
+        {
+            std::lock_guard<std::mutex> lock(g_cfg_mutex);
+            disp.weapon = engine::firing::short_weapon_name(g_weapon_offsets.weapon());
+            disp.weapon_own = g_weapon_offsets.has_own(g_cfg);
+            disp.weapon_pending = hooks::muzzle::weapon_pending();
+        }
         g_vr_menu.render_if_needed(disp, now_ms);
         g_xr.set_menu_overlay(true, g_vr_menu.rgba_pixels(),
                               xr::VrMenu::kWidth, xr::VrMenu::kHeight,
@@ -2125,6 +2240,7 @@ void on_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx)
             hooks::publish_virtual_gamepad_state(ctrl);
         }
     }
+    save_after_menu_close();
 }
 
 void on_post_present(IDXGISwapChain* sc, ID3D11Device* dev, ID3D11DeviceContext* ctx) {
@@ -2171,6 +2287,8 @@ void start() {
     hooks::set_weapon_6dof_enabled(loaded.vr_weapon_6dof);
     hooks::set_weapon_y_offset(loaded.vr_weapon_y_offset);
     hooks::set_horizon_lock(loaded.horizon_lock);
+    hooks::set_arm_sync(loaded.arm_sync);
+    hooks::set_max_turn_speed(loaded.turn_speed_deg);
     g_xr.set_weapon_smoothing(loaded.weapon_smoothing);
     {
         xr::XInputMappingOptions init_opts{};
@@ -2199,10 +2317,13 @@ void start() {
                loaded.world_scale, loaded.ipd_scale, loaded.culling_fov,
                loaded.vr_delay, loaded.stereo_delay, loaded.stereo_asym_fov ? "asym" : "sym");
 
-    log::write("config: horizon_lock=%d locomotion=%s thumbrest_dpad=%d weapon_smoothing=%d grip=(%.2f,%.2f,%.2f)",
+    log::write("config: horizon_lock=%d locomotion=%s thumbrest_dpad=%d arm_sync=%d turn_speed=%.0f weapon_smoothing=%d grip=(%.2f,%.2f,%.2f) fire_from_gun=%d muzzle=(%.2f,%.2f,%.2f) weapons=%zu",
                loaded.horizon_lock ? 1 : 0, loaded.locomotion_mode.c_str(),
-               loaded.thumbrest_dpad ? 1 : 0, loaded.weapon_smoothing,
-               loaded.grip_right_m, loaded.grip_up_m, loaded.grip_forward_m);
+               loaded.thumbrest_dpad ? 1 : 0, loaded.arm_sync, loaded.turn_speed_deg,
+               loaded.weapon_smoothing,
+               loaded.grip_right_m, loaded.grip_up_m, loaded.grip_forward_m,
+               loaded.fire_from_gun ? 1 : 0, loaded.muzzle_forward_m, loaded.muzzle_up_m, loaded.muzzle_right_m,
+               loaded.weapons.size());
 
     if (!loaded.enabled) {
         log::write("core: disabled by swbfvr.ini");
@@ -2253,8 +2374,32 @@ void start() {
         }
         const bool ok = g_xr.get_weapon_hand_pose(pitch_off, out_hand, matched_aim);
         out_hand.grip_offset = grip;
+        if (ok && out_hand.valid && out_hand.is_hand_aim) {
+            hooks::muzzle::on_drawn(hooks::weapon_delta_for(out_hand));
+        }
         return ok;
     });
+    if (engine::is_supported_build()) {
+        const std::filesystem::path weapon_report =
+            loaded.research ? (exe_dir / "swbfvr_weapons.txt") : std::filesystem::path{};
+        hooks::muzzle::start(weapon_report, [](float yaw, float pitch, math::FirstPersonWeaponDelta& out) {
+            const xr::HeadAimTracking aim{true, yaw, pitch, true, true};
+            xr::WeaponHandPose pose{};
+            float pitch_off = 0.0f;
+            math::Vec3 grip{};
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                pitch_off = g_cfg.hand_pitch_offset_deg;
+                grip = {g_cfg.grip_right_m, g_cfg.grip_up_m, g_cfg.grip_forward_m};
+            }
+            if (!g_xr.get_weapon_hand_pose(pitch_off, pose, &aim, true) || !pose.valid) {
+                return false;
+            }
+            pose.grip_offset = grip;
+            out = hooks::weapon_delta_for(pose);
+            return true;
+        });
+    }
     hooks::install_sky_hook();
     hooks::install_aim_hook([](hooks::AimSourceSample& out_sample) {
         bool use_hand = false;

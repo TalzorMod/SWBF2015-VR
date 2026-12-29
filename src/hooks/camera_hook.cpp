@@ -49,6 +49,8 @@ float g_last_oy = 0.0f;
 
 struct CameraPatchEntry {
     float base_game_tf[16]{};
+    float previous_tf[16]{};
+    AimTrail trail{};
     float patched_out[16]{};
     xr::HeadAimTracking aim{};
     uint64_t timestamp_ms = 0;
@@ -72,6 +74,7 @@ std::atomic<uint64_t> g_match_misses{0};
 void push_patch_ring_locked(const float base_tf[16],
                             const float patched_tf[16],
                             const xr::HeadAimTracking& aim,
+                            const AimTrail& trail,
                             uint64_t now_ms,
                             bool update_latest_in_place) {
     const bool can_update_in_place =
@@ -91,6 +94,8 @@ void push_patch_ring_locked(const float base_tf[16],
             g_patch_ring_head = 0;
         }
         auto& entry = g_patch_ring[g_patch_ring_head];
+        std::memcpy(entry.previous_tf, g_patch_ring_count > 0 ? g_base_game_transform : base_tf, sizeof(entry.previous_tf));
+        entry.trail = trail;
         std::memcpy(entry.base_game_tf, base_tf, sizeof(entry.base_game_tf));
         std::memcpy(entry.patched_out, patched_tf, sizeof(entry.patched_out));
         entry.aim = aim;
@@ -233,12 +238,13 @@ void detour_rv_update(uintptr_t rv, uint32_t mask) {
         g_eye1_hits.fetch_add(1, std::memory_order_relaxed);
     }
 
+    const AimTrail trail = latest_aim_trail();
     float patched[16]{};
     math::compose_vr_camera_transform(game_transform, eye.rel_pos, eye.rel_orient, world_scale, patched);
     {
         std::lock_guard<std::mutex> lock(g_patch_mutex);
         g_last_patched_rv = rv;
-        push_patch_ring_locked(game_transform, patched, aim_at_patch, GetTickCount64(), is_repeat);
+        push_patch_ring_locked(game_transform, patched, aim_at_patch, trail, GetTickCount64(), is_repeat);
     }
 
     std::memcpy(reinterpret_cast<void*>(rv + engine::offsets::kRvTransform), patched, sizeof(patched));
@@ -352,7 +358,7 @@ void record_camera_patch(const float base_tf[16],
     if (!base_tf || !patched_tf) return;
     const uint64_t ts = (now_ms != 0) ? now_ms : GetTickCount64();
     std::lock_guard<std::mutex> lock(g_patch_mutex);
-    push_patch_ring_locked(base_tf, patched_tf, aim, ts, false);
+    push_patch_ring_locked(base_tf, patched_tf, aim, AimTrail{}, ts, false);
 }
 
 void reset_camera_patch_history() {
@@ -429,6 +435,8 @@ bool match_camera_patch(const float cur_tf[16],
 
     const auto& winner = g_patch_ring[best_slot];
     std::memcpy(out_match.base_transform, winner.base_game_tf, sizeof(out_match.base_transform));
+    std::memcpy(out_match.previous_transform, winner.previous_tf, sizeof(out_match.previous_transform));
+    out_match.trail = winner.trail;
     out_match.aim = winner.aim;
     out_match.age = best_age;
     g_match_hits.fetch_add(1, std::memory_order_relaxed);

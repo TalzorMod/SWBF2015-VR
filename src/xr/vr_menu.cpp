@@ -3,6 +3,7 @@
 #include "common/version.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -196,6 +197,9 @@ std::string format_item_value(VrMenuItemId id, const VrMenuDisplayState& st) {
             return buf;
         case VrMenuItemId::TurnMode:
             return (c.turn_mode == "snap") ? "Snap Turn" : "Smooth";
+        case VrMenuItemId::TurnSpeed:
+            std::snprintf(buf, sizeof(buf), "%.0f deg/s", c.turn_speed_deg);
+            return buf;
         case VrMenuItemId::SnapAngle:
             std::snprintf(buf, sizeof(buf), "%.0f deg", c.snap_turn_deg);
             return buf;
@@ -207,6 +211,13 @@ std::string format_item_value(VrMenuItemId id, const VrMenuDisplayState& st) {
             if (c.comfort_vignette < 0.01f) return "OFF";
             std::snprintf(buf, sizeof(buf), "%.0f%%", c.comfort_vignette * 100.0f);
             return buf;
+        case VrMenuItemId::WeaponOwn: {
+            std::string name = st.weapon.substr(0, 13);
+            for (char& ch : name) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            if (st.weapon_pending) return "Checking gun...";
+            if (name.empty()) return "All (no weapon)";
+            return st.weapon_own ? name + " only" : "All (" + name + ")";
+        }
         case VrMenuItemId::GripRight:
             std::snprintf(buf, sizeof(buf), "%+.0f cm", c.grip_right_m * 100.0f);
             return buf;
@@ -221,6 +232,19 @@ std::string format_item_value(VrMenuItemId id, const VrMenuDisplayState& st) {
             return buf;
         case VrMenuItemId::GripReset:
             return "[ PRESS A ]";
+        case VrMenuItemId::FireFromGun:
+            return c.fire_from_gun ? "ON" : "OFF";
+        case VrMenuItemId::MuzzleForward:
+            std::snprintf(buf, sizeof(buf), "%.0f cm", c.muzzle_forward_m * 100.0f);
+            return buf;
+        case VrMenuItemId::MuzzleRight:
+            std::snprintf(buf, sizeof(buf), "%+.0f cm", c.muzzle_right_m * 100.0f);
+            return buf;
+        case VrMenuItemId::MuzzleUp:
+            std::snprintf(buf, sizeof(buf), "%+.0f cm", c.muzzle_up_m * 100.0f);
+            return buf;
+        case VrMenuItemId::ArmSync:
+            return c.arm_sync == 1 ? "A" : c.arm_sync == 2 ? "B" : c.arm_sync == 3 ? "C" : "OFF";
         case VrMenuItemId::WeaponSmoothing:
             return c.weapon_smoothing <= 0 ? "OFF" : c.weapon_smoothing == 1 ? "Low" : c.weapon_smoothing == 2 ? "Medium" : "High";
         case VrMenuItemId::TwoHandedGrip:
@@ -270,15 +294,22 @@ const char* VrMenu::item_label(VrMenuItemId id) {
         case VrMenuItemId::StereoHbao:      return "Stereo HBAO";
         case VrMenuItemId::VrScale:         return "Eye Scale";
         case VrMenuItemId::TurnMode:        return "Turn Mode";
+        case VrMenuItemId::TurnSpeed:       return "Max Turn Speed";
         case VrMenuItemId::SnapAngle:       return "Snap Angle";
         case VrMenuItemId::HorizonLock:     return "Horizon Lock";
         case VrMenuItemId::ThumbrestDpad:   return "Thumbrest D-Pad";
         case VrMenuItemId::ComfortVignette: return "Comfort Vignette";
+        case VrMenuItemId::WeaponOwn:       return "Offsets For";
         case VrMenuItemId::GripRight:       return "Grip Left/Right";
         case VrMenuItemId::GripUp:          return "Grip Down/Up";
         case VrMenuItemId::GripForward:     return "Grip Back/Fwd";
         case VrMenuItemId::GripAngle:       return "Grip Angle";
         case VrMenuItemId::GripReset:       return "Reset Grip";
+        case VrMenuItemId::FireFromGun:     return "Fire From Gun";
+        case VrMenuItemId::MuzzleForward:   return "Muzzle Forward";
+        case VrMenuItemId::MuzzleUp:        return "Muzzle Down/Up";
+        case VrMenuItemId::MuzzleRight:     return "Muzzle Left/Right";
+        case VrMenuItemId::ArmSync:         return "Arm Sync";
         case VrMenuItemId::WeaponSmoothing: return "Weapon Smooth";
         case VrMenuItemId::TwoHandedGrip:   return "Two-Handed Grip";
         case VrMenuItemId::LeftHanded:      return "Left-Handed";
@@ -467,12 +498,16 @@ bool VrMenu::render_if_needed(const VrMenuDisplayState& state, uint64_t now_ms) 
                   state.cfg.horizon_lock ? 1 : 0);
     std::string sig = sig_buf;
     {
-        char extra[112]{};
-        std::snprintf(extra, sizeof(extra), "|g%.2f,%.2f,%.2f,%.0f,%d,%d|%s|hs%.2f",
+        char extra[160]{};
+        std::snprintf(extra, sizeof(extra), "|g%.2f,%.2f,%.2f,%.0f,%d,%d,%d,%.2f,%.2f,%.2f,%.0f,%d,%d|%s|hs%.2f",
                       state.cfg.grip_right_m, state.cfg.grip_up_m,
                       state.cfg.grip_forward_m, state.cfg.hand_pitch_offset_deg, state.cfg.weapon_smoothing,
-                      state.cfg.thumbrest_dpad ? 1 : 0,
+                      state.cfg.thumbrest_dpad ? 1 : 0, state.cfg.fire_from_gun ? 1 : 0,
+                      state.cfg.muzzle_forward_m, state.cfg.muzzle_up_m, state.cfg.muzzle_right_m,
+                      state.cfg.turn_speed_deg, state.cfg.arm_sync,
+                      state.weapon_own ? 1 : (state.weapon_pending ? 2 : 0),
                       state.cfg.locomotion_mode.c_str(), state.cfg.vr_hud_scale);
+        sig += state.weapon;
         sig += extra;
     }
     if (state.cfg.vr_cooling_gesture) sig += "|c1";

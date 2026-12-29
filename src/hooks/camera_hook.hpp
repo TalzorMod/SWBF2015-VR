@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hooks/aim_hook.hpp"
 #include "xr/xr_session.hpp"
 
 #include <cstdint>
@@ -16,6 +17,8 @@ using CameraPoseProvider = std::function<bool(bool advance_frame,
 
 struct CameraPatchMatch {
     float base_transform[16]{};
+    float previous_transform[16]{};  // The game's camera one frame earlier
+    AimTrail trail{};                // Aim updates known when this camera was made
     xr::HeadAimTracking aim{};
     uint32_t age = 0;
 };

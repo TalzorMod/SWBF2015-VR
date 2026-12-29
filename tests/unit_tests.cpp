@@ -3,8 +3,10 @@
 #include "common/log.hpp"
 #include "common/math.hpp"
 #include "common/mem.hpp"
+#include "engine/firing_data.hpp"
 #include "engine/frostbite.hpp"
 #include "hooks/camera_hook.hpp"
+#include "hooks/stereo_sbs_hook.hpp"
 #include "xr/controller_actions.hpp"
 #include "xr/vr_menu.hpp"
 
@@ -894,6 +896,175 @@ void test_sbs_aim_cancellation_and_reticle() {
     }
 }
 
+void test_weapon_offsets_and_turning() {
+    using namespace swbfvr::config;
+    Config c{};
+    c.grip_right_m = 0.06f;
+    WeaponOffsetSwitcher w;
+    check(!w.set_own(c, true), "no own offsets without a weapon");
+    c.grip_right_m = 0.05f;
+    check(!w.select(c, "Weapons/E11") && w.has_own(c) && near_f(c.grip_right_m, 0.05f),
+          "a new weapon starts on the shared values");
+    check(w.for_saving(c).weapons.empty(), "a gun nobody adjusted isn't stored");
+    c.grip_right_m = -0.10f;  // Just adjusting it makes the change its own
+    c.muzzle_forward_m = 0.40f;
+    check(w.select(c, "Weapons/DL44") && near_f(c.grip_right_m, 0.05f) && near_f(c.muzzle_forward_m, 0.85f),
+          "other guns are not affected");
+    w.select(c, "Weapons/E11");
+    check(near_f(c.grip_right_m, -0.10f) && near_f(c.muzzle_forward_m, 0.40f),
+          "own offsets come back with the weapon");
+    Config loaded{};
+    parse_ini(format_default_ini(w.for_saving(c)), loaded);
+    check(near_f(loaded.grip_right_m, 0.05f) && loaded.weapons.size() == 1 &&
+              near_f(loaded.weapons["Weapons/E11"].grip_right_m, -0.10f) &&
+              near_f(loaded.weapons["Weapons/E11"].muzzle_forward_m, 0.40f),
+          "shared and own offsets survive saving");
+    WeaponOffsetSwitcher w2;
+    check(w2.select(loaded, "Weapons/E11") && near_f(loaded.grip_right_m, -0.10f),
+          "own offsets apply after a restart");
+    w.set_own(c, false);
+    check(!w.has_own(c) && near_f(c.grip_right_m, 0.05f), "switched to shared");
+    c.grip_up_m = 0.02f;
+    w.select(c, "Weapons/DL44");
+    check(w.has_own(c) && near_f(c.grip_up_m, 0.02f), "shared edits reach guns nobody adjusted");
+    w.select(c, "Weapons/E11");
+    parse_ini(format_default_ini(w.for_saving(c)), loaded = Config{});
+    check(!loaded.weapons["Weapons/E11"].own, "the choice of shared is saved");
+    w.set_own(c, true);
+    check(near_f(c.grip_right_m, -0.10f), "own offsets are remembered while off");
+    Config bad{};
+    parse_ini("[weapons]\nweapon = broken | 1 2\nweapon = x | nan 0 0 | 0 | 0 0 0 | 1\nweapon = old | 0.1 0 0 | 0 | 1 0 0 | 0\nweapon = far | 9 0 0 | 0 | 1 0 0 | 1\n", bad);
+    check(bad.weapons.size() == 2 && bad.weapons["old"].own && near_f(bad.weapons["far"].grip_right_m, 0.30f),
+          "damaged weapon lines are ignored or limited");
+
+    using swbfvr::hooks::cap_turn;
+    check(near_f(cap_turn(0.02f, 1 / 60.0f, 180), 0.02f) && near_f(cap_turn(-0.01f, 1 / 60.0f, 180), -0.01f),
+          "normal turning is left alone");
+    check(near_f(cap_turn(0.5f, 1 / 60.0f, 180) * 57.29578f, 3.0f, 1e-3f) &&
+              near_f(cap_turn(-0.5f, 1 / 60.0f, 180) * 57.29578f, -3.0f, 1e-3f),
+          "runaway turning is capped");
+}
+
+void test_firing_data() {
+    namespace fd = swbfvr::engine::firing;
+    // A small stand-in for the game's image: names, field tables, type objects, getType code and a vtable.
+    std::vector<uint64_t> image(8192);
+    auto* b = reinterpret_cast<uint8_t*>(image.data());
+    const uintptr_t base = reinterpret_cast<uintptr_t>(b);
+    constexpr size_t kStr = 0, kTab = 0x2000, kCode = 0x6000, kVt = 0x7000, kHeap = 0x8000;
+    size_t so = 8;
+    auto str = [&](const char* s) {
+        const size_t at = so;
+        std::strcpy(reinterpret_cast<char*>(b + at), s);
+        so += (std::strlen(s) + 8) & ~size_t{7};
+        return base + at;
+    };
+    auto q = [&](size_t at, uint64_t v) { std::memcpy(b + at, &v, 8); };
+    auto field = [&](size_t at, uintptr_t name, uint16_t off) {
+        q(at, name);
+        const uint16_t f[2] = {0x35, off};
+        std::memcpy(b + at + 8, f, 4);
+        q(at + 16, base + kTab);
+    };
+    const uintptr_t pos = str("InitialPosition"), dir = str("InitialDirection"), spd = str("InitialSpeed");
+    const uintptr_t vis = str("SpawnVisualAtWeaponBone"), frc = str("ForceSpawnToCamera"), heat = str("OverHeat"), shot = str("Shot");
+    const uintptr_t type = str("FiringFunctionData");
+    field(kTab + 0x100, pos, 0x88);  // The same name in an unrelated type
+    const size_t f = kTab + 0x1000;
+    field(f, pos, 0x00);
+    field(f + 0x18, dir, 0x10);
+    field(f + 0x30, spd, 0x20);
+    field(f + 0x48, frc, 0x61);
+    field(f + 0x60, vis, 0x62);
+    field(f + 0x800, shot, 0x60);
+    field(f + 0x818, heat, 0x140);
+    field(kTab + 0x200, shot, 0x08);
+    q(kTab + 0x3000, type);                  // description
+    q(kTab + 0x3100, base + kTab + 0x3000);  // type object
+    const size_t fn = kCode + 0x40;
+    const int32_t rel = static_cast<int32_t>((kTab + 0x3100) - (fn + 7));
+    b[fn] = 0x48;
+    b[fn + 1] = 0x8D;
+    b[fn + 2] = 0x05;
+    std::memcpy(b + fn + 3, &rel, 4);
+    b[fn + 7] = 0xC3;
+    q(kVt + 0x40, base + fn);
+    fd::Image im;
+    im.strings = {{base + kStr, 0x2000}};
+    im.tables = {{base + kTab, 0x4000}};
+    im.code = {{base + kCode, 0x1000}};
+    im.vtables = {{base + kVt, 0x1000}};
+    std::string report;
+    const fd::Layout l = fd::resolve(im, report);
+    check(l.valid && l.shot == 0x60 && l.position == 0 && l.direction == 0x10 && l.speed == 0x20 &&
+              l.force_to_camera == 0x61 && l.visual_at_bone == 0x62 && l.vtables.size() == 4 &&
+              l.vtables[0] == fd::hide(base + kVt + 0x40),
+          "weapon data layout is found by name");
+    const size_t obj = kHeap + 0x400;
+    q(obj, base + kVt + 0x40);
+    const float speed[3] = {0, 0, 300};
+    std::memcpy(b + obj + 0x80, speed, 12);
+    b[obj + 0x60 + 0x62] = 1;
+    const auto hits = fd::find_values({{base + kHeap, 0x4000}}, l.vtables, 10, true);
+    fd::Shot s{};
+    check(hits.size() == 1 && hits[0].at == fd::hide(base + obj) && fd::read_shot(fd::show(hits[0].at), l, s) &&
+              fd::is_plausible(s) && near_f(s.speed[2], 300) && s.visual_at_bone == 1,
+          "weapon object is found and read");
+    // aimer -> weapon -> firing data, with another weapon further away
+    q(kHeap + 0x1008, base + kHeap + 0x2000);
+    q(kHeap + 0x2010, base + obj);
+    q(obj + 0x300, base + kHeap + 0x3000);
+    const auto reached = fd::reach_targets({{fd::hide(base + kHeap + 0x1000), 0x100}},
+                                           {fd::hide(base + obj), fd::hide(base + kHeap + 0x3000)}, 4, 1000);
+    check(reached.size() == 2 && reached[0].target == fd::hide(base + obj) && reached[0].depth == 2 &&
+              reached[1].depth == 3,
+          "the player's own weapon is the nearest one");
+    // Weapon name through the same type tables
+    const uintptr_t bp_type = str("SoldierWeaponBlueprint"), bp_name = str("Gameplay/Weapons/E11/E11");
+    q(kTab + 0x3200, bp_type);
+    q(kTab + 0x3300, base + kTab + 0x3200);
+    const int32_t rel2 = static_cast<int32_t>((kTab + 0x3300) - (fn + 0x20 + 7));
+    b[fn + 0x20] = 0x48;
+    b[fn + 0x21] = 0x8D;
+    b[fn + 0x22] = 0x05;
+    std::memcpy(b + fn + 0x23, &rel2, 4);
+    b[fn + 0x27] = 0xC3;
+    q(kVt + 0x80, base + fn + 0x20);
+    const uintptr_t w_type = str("ClientSoldierWeapon"), bp2_name = str("Gameplay/Weapons/DH17/DH17");
+    q(kTab + 0x3400, w_type);
+    q(kTab + 0x3500, base + kTab + 0x3400);
+    const int32_t rel3 = static_cast<int32_t>((kTab + 0x3500) - (fn + 0x40 + 7));
+    b[fn + 0x40] = 0x48;
+    b[fn + 0x41] = 0x8D;
+    b[fn + 0x42] = 0x05;
+    std::memcpy(b + fn + 0x43, &rel3, 4);
+    b[fn + 0x47] = 0xC3;
+    q(kVt + 0xC0, base + fn + 0x40);
+    q(kHeap + 0x4000, base + kVt + 0x80);
+    q(kHeap + 0x4018, bp_name);
+    q(kHeap + 0x4800, base + kVt + 0x80);
+    q(kHeap + 0x4818, bp2_name);  // A leftover closer to the link
+    q(kHeap + 0x1010, base + kHeap + 0x5000);
+    q(kHeap + 0x1000, base + kHeap + 0x4800);
+    q(kHeap + 0x5000, base + kVt + 0xC0);
+    q(kHeap + 0x5038, base + kHeap + 0x5800);
+    q(kHeap + 0x5820, base + kHeap + 0x4000);
+    fd::TypeNames types(im);
+    const auto named = fd::named_weapons(types, {fd::hide(base + kHeap + 0x1008)}, 3, 5000);
+    check(!named.empty() && fd::weapon_beside(types, fd::hide(base + kHeap + 0x1008)) == fd::hide(base + kHeap + 0x5000) &&
+              fd::weapon_beside(types, fd::hide(base + kHeap + 0x2008)) == 0 &&
+              fd::weapon_name(types, fd::hide(base + kHeap + 0x5000)) == "Gameplay/Weapons/E11/E11" &&
+              fd::short_weapon_name("Gameplay/Weapons/E11/E11") == "E11",
+          "weapon in hand is named");
+    const auto part = fd::spans_near({{0x100000, 0x100000}, {0x900000, 0x1000}},
+                                     {fd::hide(0x110000), fd::hide(0x118000)}, 0x10000);
+    size_t covered = 0;
+    for (const auto& p : part) covered += p.size;
+    check(!part.empty() && part.front().base == 0x100000 && covered == 0x28000, "nearby search covers each byte once");
+    b[fn + 7] = 0x90;
+    check(!fd::resolve(im, report).valid, "an unrecognised layout is refused");
+}
+
 void test_stick_dpad() {
     using namespace swbfvr::xr;
     StickDpadProcessor d;
@@ -1262,12 +1433,72 @@ void test_weapon_grip_and_sync() {
     check(worst_new < 5e-4f, "weapon does not move when the game's aim sample is stale");
     check(worst_old > 0.02f, "test covers a case the old maths got wrong");
 
+    // Arms placed by the game at a different moment than the camera: with the right rig transform they stay put.
+    {
+        float cam_tf[16]{}, rig_tf[16]{}, eye_tf[16]{}, fp[16]{}, same[16]{};
+        turn_transform_to(world0, hy, hp, cam_tf);
+        compose_vr_camera_transform(cam_tf, {0.03f, 0, 0}, quat_from_yaw_rad(0.1f), 1.0f, eye_tf);
+        FirstPersonWeaponDelta d{};
+        d.apply_hand_6dof = d.lock_grip_to_hand = d.cancel_head_translation = true;
+        d.aim_yaw_rad = hy;
+        d.aim_pitch_rad = hp;
+        d.hand_orient = q_hand;
+        d.hand_offset_from_head = sub3(hand, head);
+        compute_first_person_weapon_view_transform(cam_tf, eye_tf, d, 1.0f, same);
+        const Vec3 want = to_view(same, to_world(cam_tf, muzzle));
+        float worst = 0.0f, worst_before = 0.0f;
+        for (float e : {-3.0f, 1.0f, 4.0f}) {
+            turn_transform_to(cam_tf, hy + e * kD, hp, rig_tf);
+            rig_tf[12] += 0.02f;
+            const Vec3 vertex = to_world(rig_tf, muzzle);
+            compute_first_person_weapon_view_transform(cam_tf, eye_tf, d, 1.0f, fp, rig_tf);
+            worst = std::max(worst, dist(to_view(fp, vertex), want));
+            worst_before = std::max(worst_before, dist(to_view(same, vertex), want));
+        }
+        std::printf("arms placed at another moment: before %.1f mm, now %.3f mm\n", worst_before * 1000, worst * 1000);
+        check(worst < 5e-4f && worst_before > 0.03f, "arms stay put when their own transform is used");
+        swbfvr::hooks::CameraPatchMatch cam{};
+        std::memcpy(cam.base_transform, cam_tf, sizeof(cam_tf));
+        std::memcpy(cam.previous_transform, world0, sizeof(world0));
+        cam.trail.count = 1;
+        cam.trail.records[0].game_yaw = 3.14159265f - (hy + 2.0f * kD);
+        cam.trail.records[0].game_pitch = hp;
+        check(swbfvr::hooks::choose_rig_transform(1, cam, rig_tf) && near_f(std::atan2(rig_tf[8], rig_tf[10]), hy + 2.0f * kD, 1e-4f),
+              "arms follow the latest aim");
+        check(!swbfvr::hooks::choose_rig_transform(0, cam, rig_tf) && !swbfvr::hooks::choose_rig_transform(2, cam, rig_tf),
+              "off, or no older aim");
+        cam.trail.records[0].game_yaw += 1.0f;
+        check(!swbfvr::hooks::choose_rig_transform(1, cam, rig_tf), "a jump is ignored");
+    }
+
     // Barrel direction follows the hand.
     const Vec3 b0 = place(hy, hp, {0.15f, -0.18f, -0.32f}, {}, true), b1 = place(hy, hp, {0.15f, -0.18f, -1.32f}, {}, true);
     check(dist(sub3(b1, b0), rotate_vec3(q_hand, {0, 0, -1})) < 1e-3f, "barrel points along the hand");
     // Offsets move the weapon along the hand's own axes.
     const Vec3 mv = sub3(place(hy, hp, grip, {0.05f, 0.03f, 0.08f}, true), fresh_g);
     check(dist(mv, rotate_vec3(q_hand, {0.05f, 0.03f, -0.08f})) < 1e-3f, "grip offsets are right/up/forward of the hand");
+
+    // Shots start at the same point of the drawn weapon, whatever the aim's age or the pitch
+    for (float e : {0.0f, 3.0f}) {
+        const float ay = hy + e * kD, ap = hp - e * kD;
+        const Vec3 off{0.08f, -0.03f, -0.13f};
+        FirstPersonWeaponDelta d{};
+        d.head_offset_world = sub3(head, anchor);
+        d.hand_offset_from_head = sub3(hand, head);
+        d.aim_yaw_rad = ay;
+        d.aim_pitch_rad = ap;
+        d.base_y_offset = -0.12f;
+        d.base_z_offset = -0.04f;
+        d.apply_hand_6dof = true;
+        d.lock_grip_to_hand = true;
+        d.hand_orient = q_hand;
+        d.grip_offset = off;
+        const Vec3 m = compute_muzzle_in_aim_space(d, -0.03f, 0.08f, 0.40f);
+        const Vec3 w = rotate_vec3(mul(quat_from_yaw_rad(ay), quat_from_pitch_rad(ap)), m);
+        const Vec3 drawn = place(ay, ap, {0.15f - 0.03f, -0.18f + 0.08f, -0.32f - 0.40f}, off, true);
+        check(dist({w.x + anchor.x, w.y + anchor.y, w.z + anchor.z}, drawn) < 1e-3f,
+              "shot origin sits on the drawn weapon");
+    }
 
     // Smoothing
     PoseSmoother sm;
@@ -1390,6 +1621,12 @@ void test_v013_comfort_twohanded_gestures_and_menu() {
         cfg.grip_up_m = -0.07f;
         cfg.grip_forward_m = 0.12f;
         cfg.weapon_smoothing = 3;
+        cfg.arm_sync = 2;
+        cfg.fire_from_gun = false;
+        cfg.muzzle_forward_m = 0.55f;
+        cfg.muzzle_up_m = -0.05f;
+        cfg.muzzle_right_m = 0.07f;
+        cfg.turn_speed_deg = 200.0f;
         cfg.two_handed_grip = false;
         cfg.height_offset_m = 0.25f;
         cfg.reticle_style = "dot";
@@ -1408,8 +1645,14 @@ void test_v013_comfort_twohanded_gestures_and_menu() {
         check(near_f(reloaded.snap_turn_deg, 45.0f), "save round-trip snap_turn_deg=45");
         check(near_f(reloaded.comfort_vignette, 0.50f), "save round-trip comfort_vignette=0.50");
         check(reloaded.left_handed && reloaded.left_handed_swap_sticks, "save round-trip left_handed+sticks");
-        check(near_f(reloaded.grip_right_m, 0.03f) && near_f(reloaded.grip_up_m, -0.07f) && near_f(reloaded.grip_forward_m, 0.12f) && reloaded.weapon_smoothing == 3, "save round-trip grip offsets");
+        check(near_f(reloaded.grip_right_m, 0.03f) && near_f(reloaded.grip_up_m, -0.07f) &&
+                  near_f(reloaded.grip_forward_m, 0.12f) && reloaded.weapon_smoothing == 3 && reloaded.arm_sync == 2,
+              "save round-trip grip offsets");
         check(!reloaded.thumbrest_dpad, "save round-trip thumbrest_dpad");
+        check(!reloaded.fire_from_gun && near_f(reloaded.muzzle_forward_m, 0.55f) &&
+                  near_f(reloaded.muzzle_up_m, -0.05f) && near_f(reloaded.muzzle_right_m, 0.07f) &&
+                  near_f(reloaded.turn_speed_deg, 200.0f),
+              "save round-trip muzzle and turn speed");
         check(!reloaded.horizon_lock, "save round-trip horizon_lock=0");
         {
             swbfvr::xr::ControllerState hs{};
@@ -1741,6 +1984,8 @@ int main() {
     test_sbs_aim_cancellation_and_reticle();
     test_controller_shortcuts();
     test_stick_dpad();
+    test_firing_data();
+    test_weapon_offsets_and_turning();
     test_first_person_weapon_6dof_math();
     test_weapon_grip_and_sync();
     test_frostbite_quality_controls();

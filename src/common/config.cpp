@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <locale>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -53,6 +54,33 @@ float parse_float(std::string_view val, float fallback) {
         return fallback;
     }
     return v;
+}
+
+void parse_weapon(const std::string& val, Config& cfg) {
+    const size_t bar = val.find('|');
+    if (bar == std::string::npos) return;
+    const std::string name = trim(std::string_view(val).substr(0, bar));
+    std::string rest = val.substr(bar + 1);
+    std::replace(rest.begin(), rest.end(), '|', ' ');
+    std::istringstream in(rest);
+    in.imbue(std::locale::classic());
+    float v[7]{};
+    std::string scope;
+    for (float& f : v) {
+        if (!(in >> f) || !std::isfinite(f)) return;
+    }
+    in >> scope;
+    if (name.empty() || name.size() > 120 || cfg.weapons.size() >= 300) return;
+    WeaponOffsets o{};
+    o.grip_right_m = std::clamp(v[0], -0.30f, 0.30f);
+    o.grip_up_m = std::clamp(v[1], -0.30f, 0.30f);
+    o.grip_forward_m = std::clamp(v[2], -0.30f, 0.30f);
+    o.angle_deg = std::clamp(v[3], -45.0f, 45.0f);
+    o.muzzle_forward_m = std::clamp(v[4], 0.0f, 1.5f);
+    o.muzzle_up_m = std::clamp(v[5], -0.30f, 0.30f);
+    o.muzzle_right_m = std::clamp(v[6], -0.30f, 0.30f);
+    o.own = scope != "all";
+    cfg.weapons[name] = o;
 }
 
 void apply_kv(const std::string& key, const std::string& val, Config& cfg) {
@@ -169,6 +197,10 @@ void apply_kv(const std::string& key, const std::string& val, Config& cfg) {
         if (low == "head" || low == "hand") {
             cfg.locomotion_mode = low;
         }
+    } else if (k == "turn_speed_deg") {
+        cfg.turn_speed_deg = std::clamp(parse_float(val, cfg.turn_speed_deg), 30.0f, 360.0f);
+    } else if (k == "weapon") {
+        parse_weapon(val, cfg);
     } else if (k == "snap_turn_deg") {
         cfg.snap_turn_deg = std::clamp(parse_float(val, cfg.snap_turn_deg), 15.0f, 90.0f);
     } else if (k == "comfort_vignette") {
@@ -187,6 +219,16 @@ void apply_kv(const std::string& key, const std::string& val, Config& cfg) {
         cfg.grip_up_m = std::clamp(parse_float(val, cfg.grip_up_m), -0.30f, 0.30f);
     } else if (k == "grip_forward_m") {
         cfg.grip_forward_m = std::clamp(parse_float(val, cfg.grip_forward_m), -0.30f, 0.30f);
+    } else if (k == "fire_from_gun") {
+        cfg.fire_from_gun = parse_bool(val, cfg.fire_from_gun);
+    } else if (k == "muzzle_forward_m") {
+        cfg.muzzle_forward_m = std::clamp(parse_float(val, cfg.muzzle_forward_m), 0.0f, 1.5f);
+    } else if (k == "muzzle_right_m") {
+        cfg.muzzle_right_m = std::clamp(parse_float(val, cfg.muzzle_right_m), -0.30f, 0.30f);
+    } else if (k == "muzzle_up_m") {
+        cfg.muzzle_up_m = std::clamp(parse_float(val, cfg.muzzle_up_m), -0.30f, 0.30f);
+    } else if (k == "arm_sync") {
+        cfg.arm_sync = static_cast<int>(std::clamp(parse_float(val, static_cast<float>(cfg.arm_sync)), 0.0f, 3.0f));
     } else if (k == "weapon_smoothing") {
         cfg.weapon_smoothing = static_cast<int>(std::clamp(parse_float(val, static_cast<float>(cfg.weapon_smoothing)), 0.0f, 3.0f));
     } else if (k == "two_handed_grip") {
@@ -216,6 +258,92 @@ void apply_env_override(const char* env_name, const char* key, Config& cfg) {
 }
 
 }  // namespace
+
+WeaponOffsets get_offsets(const Config& c) {
+    WeaponOffsets o{};
+    o.grip_right_m = c.grip_right_m;
+    o.grip_up_m = c.grip_up_m;
+    o.grip_forward_m = c.grip_forward_m;
+    o.angle_deg = c.hand_pitch_offset_deg;
+    o.muzzle_forward_m = c.muzzle_forward_m;
+    o.muzzle_up_m = c.muzzle_up_m;
+    o.muzzle_right_m = c.muzzle_right_m;
+    return o;
+}
+
+void set_offsets(Config& c, const WeaponOffsets& o) {
+    c.grip_right_m = o.grip_right_m;
+    c.grip_up_m = o.grip_up_m;
+    c.grip_forward_m = o.grip_forward_m;
+    c.hand_pitch_offset_deg = o.angle_deg;
+    c.muzzle_forward_m = o.muzzle_forward_m;
+    c.muzzle_up_m = o.muzzle_up_m;
+    c.muzzle_right_m = o.muzzle_right_m;
+}
+
+namespace {
+bool same_offsets(const WeaponOffsets& a, const WeaponOffsets& b) {
+    const float d = std::fabs(a.grip_right_m - b.grip_right_m) + std::fabs(a.grip_up_m - b.grip_up_m) +
+                    std::fabs(a.grip_forward_m - b.grip_forward_m) + std::fabs(a.angle_deg - b.angle_deg) +
+                    std::fabs(a.muzzle_forward_m - b.muzzle_forward_m) + std::fabs(a.muzzle_up_m - b.muzzle_up_m) +
+                    std::fabs(a.muzzle_right_m - b.muzzle_right_m);
+    return d < 1e-4f;
+}
+}  // namespace
+
+bool WeaponOffsetSwitcher::has_own(const Config& cfg) const {
+    const auto it = cfg.weapons.find(weapon_);
+    return !weapon_.empty() && (it == cfg.weapons.end() || it->second.own);
+}
+
+void WeaponOffsetSwitcher::store(Config& cfg) {
+    WeaponOffsets live = get_offsets(cfg);
+    if (using_own_) {
+        // A gun nobody has adjusted isn't stored, so it keeps following the shared offsets.
+        if (cfg.weapons.count(weapon_) || !same_offsets(live, shared_)) cfg.weapons[weapon_] = live;
+    } else {
+        shared_ = live;
+    }
+}
+
+void WeaponOffsetSwitcher::apply(Config& cfg) {
+    using_own_ = has_own(cfg);
+    const auto it = cfg.weapons.find(weapon_);
+    set_offsets(cfg, using_own_ && it != cfg.weapons.end() ? it->second : shared_);
+}
+
+bool WeaponOffsetSwitcher::select(Config& cfg, const std::string& weapon) {
+    if (weapon == weapon_) return false;
+    const WeaponOffsets before = get_offsets(cfg);
+    store(cfg);
+    weapon_ = weapon;
+    apply(cfg);
+    return !same_offsets(before, get_offsets(cfg));
+}
+
+bool WeaponOffsetSwitcher::set_own(Config& cfg, bool own) {
+    if (weapon_.empty()) return false;
+    store(cfg);
+    const auto it = cfg.weapons.find(weapon_);
+    if (it != cfg.weapons.end()) {
+        it->second.own = own;
+    } else {
+        cfg.weapons[weapon_] = shared_;
+        cfg.weapons[weapon_].own = own;
+    }
+    apply(cfg);
+    return true;
+}
+
+Config WeaponOffsetSwitcher::for_saving(const Config& cfg) const {
+    Config out = cfg;
+    if (using_own_) {
+        const WeaponOffsets live = get_offsets(cfg);
+        if (out.weapons.count(weapon_) || !same_offsets(live, shared_)) out.weapons[weapon_] = live;
+        set_offsets(out, shared_);
+    }
+    return out;
+}
 
 void parse_ini(std::string_view content, Config& cfg) {
     size_t pos = 0;
@@ -296,6 +424,7 @@ std::string format_default_ini(const Config& cfg) {
         << "vr_weapon_y_offset = " << cfg.vr_weapon_y_offset << "\n"
         << "turn_mode = " << cfg.turn_mode << "\n"
         << "locomotion_mode = " << cfg.locomotion_mode << "\n"
+        << "turn_speed_deg = " << cfg.turn_speed_deg << "\n"
         << "snap_turn_deg = " << cfg.snap_turn_deg << "\n"
         << "comfort_vignette = " << cfg.comfort_vignette << "\n"
         << "left_handed = " << (cfg.left_handed ? 1 : 0) << "\n"
@@ -305,6 +434,11 @@ std::string format_default_ini(const Config& cfg) {
         << "grip_right_m = " << cfg.grip_right_m << "\n"
         << "grip_up_m = " << cfg.grip_up_m << "\n"
         << "grip_forward_m = " << cfg.grip_forward_m << "\n"
+        << "fire_from_gun = " << (cfg.fire_from_gun ? 1 : 0) << "\n"
+        << "muzzle_forward_m = " << cfg.muzzle_forward_m << "\n"
+        << "muzzle_right_m = " << cfg.muzzle_right_m << "\n"
+        << "muzzle_up_m = " << cfg.muzzle_up_m << "\n"
+        << "arm_sync = " << cfg.arm_sync << "\n"
         << "weapon_smoothing = " << cfg.weapon_smoothing << "\n"
         << "two_handed_grip = " << (cfg.two_handed_grip ? 1 : 0) << "\n"
         << "height_offset_m = " << cfg.height_offset_m << "\n"
@@ -313,6 +447,13 @@ std::string format_default_ini(const Config& cfg) {
         << "vr_cooling_gesture = " << (cfg.vr_cooling_gesture ? 1 : 0) << "\n\n"
         << "[paths]\n"
         << "dump_dir = " << cfg.dump_dir << "\n";
+    if (!cfg.weapons.empty()) {
+        oss << "\n[weapons]\n# weapon = name | grip right, up, forward (m) | angle (deg) | muzzle forward, up, right (m) | own, or all to use the shared offsets\n";
+        for (const auto& [name, o] : cfg.weapons) {
+            oss << "weapon = " << name << " | " << o.grip_right_m << " " << o.grip_up_m << " " << o.grip_forward_m << " | " << o.angle_deg
+                << " | " << o.muzzle_forward_m << " " << o.muzzle_up_m << " " << o.muzzle_right_m << " | " << (o.own ? "own" : "all") << "\n";
+        }
+    }
     return oss.str();
 }
 

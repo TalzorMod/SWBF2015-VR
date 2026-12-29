@@ -136,6 +136,10 @@ struct FirstPersonWeaponDelta {
     bool left_handed = false;      // Mirror horizontal rest offset when holding blaster in left hand
 };
 
+// Point of the drawn weapon `right_m` beside, `up_m` above and `forward_m` ahead of its grip, relative to the soldier's eye, in
+// the aim's own axes: x right, y up, z back. Needs apply_hand_6dof and lock_grip_to_hand.
+Vec3 compute_muzzle_in_aim_space(const FirstPersonWeaponDelta& delta, float right_m, float up_m, float forward_m);
+
 // Speed-adaptive low-pass filter for a tracked controller: steadies a still hand, stays out of the way of a
 // moving one. level 0 = off.
 class PoseSmoother {
@@ -158,11 +162,16 @@ private:
 //   behind the shoulder when leaning away from anchor_pos.
 // - In Hand-Aim (apply_hand_6dof == true), additionally applies clamped right-hand 6DOF offset relative
 //   to the head plus grip-pivoted wrist roll: T_fp = T_eye * T_base^-1 * T_delta^-1 * T_base.
+// `base` turned to an upright camera yaw and pitch, keeping its position.
+void turn_transform_to(const float base[16], float yaw, float pitch, float out[16]);
+
+// `rig_transform` is the camera the game placed the arms with, if that isn't `base_transform`.
 void compute_first_person_weapon_view_transform(const float base_transform[16],
                                                 const float eye_transform[16],
                                                 const FirstPersonWeaponDelta& delta,
                                                 float world_scale,
-                                                float out_fp_transform[16]);
+                                                float out_fp_transform[16],
+                                                const float* rig_transform = nullptr);
 
 // Per-eye render size: base * scale, shrunk proportionally (aspect preserved) so neither side exceeds
 // max_w / max_h, then aligned to 8 px (never above the max, never below 256). Returns true if the

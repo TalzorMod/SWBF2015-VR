@@ -152,9 +152,12 @@ public:
                               float& out_head_yaw_rad,
                               bool& out_hand_tracked) const;
     void set_weapon_smoothing(int level);
+    // By default the hands are the ones the last view was drawn with; `newest_hands` uses the latest sample, the
+    // same one get_latest_aim_euler() reads.
     bool get_weapon_hand_pose(float hand_pitch_offset_deg,
                               WeaponHandPose& out_pose,
-                              const HeadAimTracking* override_aim = nullptr) const;
+                              const HeadAimTracking* override_aim = nullptr,
+                              bool newest_hands = false) const;
 
     // Acquire pose for game thread RenderView::update (pushes {eye, pose, fov, aim} into FIFO when advance_frame=true).
     bool acquire_eye_camera(bool advance_frame,

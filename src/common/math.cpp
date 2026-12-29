@@ -437,17 +437,45 @@ void PoseSmoother::update(Vec3& pos, Quat& orient, float dt_s, int level) {
     orient = orient_;
 }
 
+void turn_transform_to(const float base[16], float yaw, float pitch, float out[16]) {
+    const Quat q = mul(quat_from_yaw_rad(yaw), quat_from_pitch_rad(pitch));
+    const Vec3 rows[3] = {rotate_vec3(q, {1.0f, 0.0f, 0.0f}), rotate_vec3(q, {0.0f, 1.0f, 0.0f}), rotate_vec3(q, {0.0f, 0.0f, 1.0f})};
+    for (int i = 0; i < 3; ++i) {
+        out[i * 4 + 0] = rows[i].x;
+        out[i * 4 + 1] = rows[i].y;
+        out[i * 4 + 2] = rows[i].z;
+        out[i * 4 + 3] = 0.0f;
+    }
+    for (int i = 12; i < 16; ++i) out[i] = base[i];
+}
+
+Vec3 compute_muzzle_in_aim_space(const FirstPersonWeaponDelta& delta, float right_m, float up_m, float forward_m) {
+    const Quat inv_aim = conjugate(mul(quat_from_yaw_rad(delta.aim_yaw_rad), quat_from_pitch_rad(delta.aim_pitch_rad)));
+    float hy = 0.0f, hp = 0.0f, hr = 0.0f;
+    extract_euler_yxz(delta.hand_orient, hy, hp, hr);
+    const Quat pointing = normalize(mul(inv_aim, mul(quat_from_yaw_rad(hy), quat_from_pitch_rad(hp))));
+    const Quat held = normalize(mul(pointing, quat_from_roll_rad(std::clamp(hr, -1.35f, 1.35f))));
+    const Vec3 hand = rotate_vec3(inv_aim, {delta.head_offset_world.x + delta.hand_offset_from_head.x,
+                                            delta.head_offset_world.y + delta.hand_offset_from_head.y,
+                                            delta.head_offset_world.z + delta.hand_offset_from_head.z});
+    // Same grip placement as compute_first_person_weapon_view_transform().
+    const Vec3 fixed = rotate_vec3(pointing, {delta.left_handed ? 0.31f : -0.01f, 0.06f + delta.base_y_offset, delta.base_z_offset});
+    const Vec3 along = rotate_vec3(held, {delta.grip_offset.x + right_m, delta.grip_offset.y + up_m, -delta.grip_offset.z - forward_m});
+    return {hand.x + fixed.x + along.x, hand.y + fixed.y + along.y, hand.z + fixed.z + along.z};
+}
+
 void compute_first_person_weapon_view_transform(const float base_transform[16],
                                                 const float eye_transform[16],
                                                 const FirstPersonWeaponDelta& delta,
                                                 float world_scale,
-                                                float out_fp_transform[16]) {
+                                                float out_fp_transform[16],
+                                                const float* rig_transform) {
     if (!eye_transform || !out_fp_transform) {
         return;
     }
     const bool has_local_offset =
         std::fabs(delta.base_y_offset) > 1e-5f || std::fabs(delta.base_z_offset) > 1e-5f;
-    if ((!delta.cancel_head_translation && !delta.apply_hand_6dof && !has_local_offset) || !base_transform) {
+    if ((!delta.cancel_head_translation && !delta.apply_hand_6dof && !has_local_offset && !rig_transform) || !base_transform) {
         for (int i = 0; i < 16; ++i) {
             out_fp_transform[i] = eye_transform[i];
         }
@@ -591,7 +619,14 @@ void compute_first_person_weapon_view_transform(const float base_transform[16],
         eye_transform[12], eye_transform[13], eye_transform[14], 1.0f,
     };
 
-    // T_fp = T_eye * T_base^-1 * T_delta^-1 * T_base
+    if (rig_transform) {
+        // Arm vertices are where the game put them, so undo that with the same transform it used.
+        for (int row = 0; row < 4; ++row) {
+            for (int col = 0; col < 3; ++col) m_base.m[row * 4 + col] = rig_transform[row * 4 + col];
+        }
+    }
+
+    // T_fp = T_eye * T_base^-1 * T_delta^-1 * T_rig, where T_rig is T_base unless given
     const Mat4 t_fp = mat4_mul(mat4_mul(mat4_mul(m_eye, m_base_inv), inv_delta), m_base);
     for (int i = 0; i < 16; ++i) {
         out_fp_transform[i] = t_fp.m[i];

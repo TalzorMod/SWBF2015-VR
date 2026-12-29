@@ -17,15 +17,22 @@ enum class VrMenuItemId : int {
     StereoHbao,
     VrScale,
     TurnMode,
+    TurnSpeed,
     SnapAngle,
     HorizonLock,
     ThumbrestDpad,
     ComfortVignette,
+    WeaponOwn,
     GripRight,
     GripUp,
     GripForward,
     GripAngle,
     GripReset,
+    FireFromGun,
+    MuzzleForward,
+    MuzzleUp,
+    MuzzleRight,
+    ArmSync,
     WeaponSmoothing,
     TwoHandedGrip,
     LeftHanded,
@@ -55,6 +62,9 @@ struct VrMenuDisplayState {
     uint32_t eye_w = 0;
     uint32_t eye_h = 0;
     bool two_handed_active = false;
+    std::string weapon;       // Current weapon, empty if unknown
+    bool weapon_own = false;  // It has its own offsets
+    bool weapon_pending = false;
     config::Config cfg{};
 };
 

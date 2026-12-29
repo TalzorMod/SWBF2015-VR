@@ -1,10 +1,23 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <string_view>
 
 namespace swbfvr::config {
+
+// Everything that places a weapon in the hand, and where its shots start.
+struct WeaponOffsets {
+    float grip_right_m = 0.0f;
+    float grip_up_m = 0.0f;
+    float grip_forward_m = 0.0f;
+    float angle_deg = 0.0f;
+    float muzzle_forward_m = 0.85f;
+    float muzzle_up_m = 0.12f;
+    float muzzle_right_m = -0.05f;
+    bool own = true;  // false: kept, but the shared offsets are used
+};
 
 struct Config {
     bool enabled = true;
@@ -52,6 +65,7 @@ struct Config {
     float vr_weapon_y_offset = -0.12f;  // Vertical 1P weapon offset in StereoSBS (-0.40..+0.20 m)
     std::string turn_mode = "smooth";         // "smooth" | "snap"
     std::string locomotion_mode = "head";     // "head" | "hand" (movement reference direction in Hand-Aim)
+    float turn_speed_deg = 180.0f;            // Max game-driven smooth turn speed (30..360 deg/s)
     float snap_turn_deg = 30.0f;              // Snap-turn step angle (15..90 deg)
     float comfort_vignette = 0.0f;            // Dynamic locomotion/turn vignette (0.0..0.85, 0=off)
     bool left_handed = false;                 // Left controller primary 6DOF aim & firing trigger
@@ -61,6 +75,11 @@ struct Config {
     float grip_right_m = 0.0f;               // Hand-Aim: weapon position in your hand (-0.30..0.30 m, + = right)
     float grip_up_m = 0.0f;                  // + = up
     float grip_forward_m = 0.0f;             // + = forward
+    bool fire_from_gun = true;               // Hand-Aim: your shots start at the gun instead of the eye
+    float muzzle_forward_m = 0.85f;          // Where shots start, ahead of the grip
+    float muzzle_up_m = 0.12f;               // above (+) or below (-) it
+    float muzzle_right_m = -0.05f;           // and to the right (+) or left (-)
+    int arm_sync = 1;                        // Which moment the arms are placed at: 0=camera 1=aim 2=aim before 3=camera before
     int weapon_smoothing = 1;                // Controller jitter filter: 0=off 1=low 2=medium 3=high
     bool two_handed_grip = true;              // Off-hand virtual stock stabilization in Hand-Aim
     float height_offset_m = 0.0f;             // Seated/standing vertical eye offset (-0.60..+0.60 m)
@@ -68,6 +87,27 @@ struct Config {
     bool vr_melee_gesture = true;             // Physical melee swing gesture (R3 pulse)
     bool vr_cooling_gesture = false;          // Off-hand tap near weapon for cooling flush (X pulse)
     std::string dump_dir = "dumps";
+    std::map<std::string, WeaponOffsets> weapons;  // By the game's weapon name
+};
+
+WeaponOffsets get_offsets(const Config& cfg);
+void set_offsets(Config& cfg, const WeaponOffsets& o);
+
+// Tracks which weapon's offsets are live in a Config, so everything else can keep reading the plain fields.
+class WeaponOffsetSwitcher {
+public:
+    const std::string& weapon() const { return weapon_; }
+    bool has_own(const Config& cfg) const;
+    bool select(Config& cfg, const std::string& weapon);  // True if the live offsets changed
+    bool set_own(Config& cfg, bool own);                  // False if no weapon is known
+    Config for_saving(const Config& cfg) const;           // Shared offsets back in the plain fields
+
+private:
+    void store(Config& cfg);
+    void apply(Config& cfg);
+    std::string weapon_;
+    WeaponOffsets shared_{};
+    bool using_own_ = false;
 };
 
 void parse_ini(std::string_view content, Config& cfg);

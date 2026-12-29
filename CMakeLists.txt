@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SWBF2015VR VERSION 1.2.0 LANGUAGES C CXX)
+project(SWBF2015VR VERSION 1.3.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "SWBF2015-VR requires a 64-bit (x64) build.")
@@ -82,9 +82,11 @@ endif()
 add_library(swbfvr_runtime STATIC
     src/safety/offline_guard.cpp
     src/engine/frostbite.cpp
+    src/engine/firing_data.cpp
     src/hooks/present_hook.cpp
     src/hooks/xinput_hook.cpp
     src/hooks/camera_hook.cpp
+    src/hooks/muzzle.cpp
     src/hooks/aim_hook.cpp
     src/hooks/stereo_sbs_hook.cpp
     src/hooks/sky_hook.cpp

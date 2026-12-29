@@ -2,6 +2,22 @@
 
 All notable changes to **SWBF2015-VR** by **TalzorMod** are documented in this file.
 
+## [1.3.0] — Fire From Gun, Per-Weapon Grip & Muzzle Offsets, Arm Sync & Turn-Speed Cap
+
+Huge thanks to **LordBeardsteak** for contributing the Fire-From-Gun shot-origin system, automatic Frostbite weapon detection, per-weapon grip & muzzle offsets, tuned blaster presets, arm-sync alignment, smooth turn-speed cap, and menu auto-save!
+
+### True Barrel-Origin Firing & Per-Weapon Offsets
+- **Fire From Gun (`fire_from_gun = 1`)**: Resolves Frostbite's `FiringFunctionData` / `ShotConfigData` layout dynamically from runtime type tables (no hardcoded addresses, works on both Jan 2017 and Dec 2026 builds) so blaster bolts in 6DOF Hand-Aim fire directly from the drawn blaster barrel instead of the soldier's eye, with automatic restoration when switching back to Head-Aim or leaving gameplay.
+- **Automatic Weapon Detection & Per-Weapon `[weapons]` Offsets**: Identifies the currently held `ClientSoldierWeapon` blueprint in the background and switches grip (`Grip Left/Right`, `Grip Down/Up`, `Grip Back/Fwd`, `Grip Angle`) and muzzle (`Muzzle Forward`, `Muzzle Down/Up`, `Muzzle Left/Right`) offsets automatically per blaster.
+- **Shared vs. Own Weapon Toggle (`Offsets For`)**: Toggle any recognized weapon between its own saved offsets and shared defaults directly in the In-VR menu (`F8` / `Menu + R3`). Includes optional community-tuned presets for 9 blasters (`DH-17`, `DLT-19`, `E-11`, `EE-3`, `RT-97C`, `SE-14C`, `T-21B`, `Relby-V10`, `X-8 Night Sniper`) in `presets/weapon_offsets_example.ini`.
+- **Background Auto-Save on Menu Close**: Any setting changed in the In-VR menu now saves automatically to `swbfvr.ini` on a background thread when the menu closes (no disk hitch on the render thread), while keeping the manual `Save swbfvr.ini` button.
+
+### Aiming, Arm Stability & Performance
+- **Arm Sync (`arm_sync = 1`, modes `OFF / A / B / C`)**: Eliminates subtle arm/blaster separation while moving or turning quickly by undoing the exact aim/camera transform Frostbite used when positioning first-person arms (`A` = latest aim update, `B` = previous aim update, `C` = previous camera frame).
+- **Smooth Turn-Speed Cap (`turn_speed_deg = 180`, range `30–360 deg/s`)**: Caps runaway Frostbite smooth-turn stick acceleration (and resets the Dec 2026 turn-ramp timer when capped) for predictable, comfortable stick turning.
+- **Low-Latency Memory Writes (`NtWriteVirtualMemory`)**: Replaces `WriteProcessMemory` with direct `NtWriteVirtualMemory` in `mem::safe_write`, avoiding multi-millisecond virtual-region queries across Frostbite's multi-gigabyte heaps during live aim and muzzle updates.
+- **Diagnostic Dump Guard**: `swbfvr_weapons.txt` memory layout diagnostics are written only when `research = 1` in `swbfvr.ini`.
+
 ## [1.2.0] — Ultra-High-Res HMD Crash Fix, Head-Oriented Locomotion, HUD Scale & Steam Frame Support
 
 Thanks to **@sharkysi**, **rames**, and **ccdeltabeta** for reporting and testing on Pimax Crystal Super and Valve Steam Frame!

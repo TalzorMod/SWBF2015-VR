@@ -58,6 +58,7 @@ std::atomic<bool> g_logged_fp_tf_once{false};
 std::atomic<bool> g_logged_fp_fov_once{false};
 
 std::mutex g_native_rt_mutex;
+std::atomic<int> g_arm_sync{1};
 NativeEyeRenderTargets g_native_rt{};
 
 std::mutex g_state_mutex;
@@ -337,6 +338,8 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
         bool do_wp = g_weapon_6dof_enabled.load(std::memory_order_relaxed);
         float mono_eye_tf[16]{};
         float mono_base_tf[16]{};
+        hooks::CameraPatchMatch mono_cam{};
+        bool mono_matched = false;
         xr::WeaponHandPose wp{};
         float wp_scale = 1.0f;
         if (do_wp) {
@@ -350,6 +353,8 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
                                mono_eye_tf, sizeof(mono_eye_tf))) {
                 hooks::CameraPatchMatch cm{};
                 const bool matched = hooks::match_camera_patch(mono_eye_tf, cm);
+                mono_cam = cm;
+                mono_matched = matched;
                 if (matched) {
                     std::memcpy(mono_base_tf, cm.base_transform, sizeof(mono_base_tf));
                 } else {
@@ -367,8 +372,10 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
         write_wvd_target_and_rect(views_begin, nrt.rtv[0], nrt.depth[0], mono_vp, nrt.width, nrt.height, true);
         if (do_wp) {
             const math::FirstPersonWeaponDelta delta = make_weapon_delta(wp);
+            float rig_tf[16]{};
+            const bool have_rig = mono_matched && choose_rig_transform(g_arm_sync.load(std::memory_order_relaxed), mono_cam, rig_tf);
             float fp_tf[16]{};
-            math::compute_first_person_weapon_view_transform(mono_base_tf, mono_eye_tf, delta, wp_scale, fp_tf);
+            math::compute_first_person_weapon_view_transform(mono_base_tf, mono_eye_tf, delta, wp_scale, fp_tf, have_rig ? rig_tf : nullptr);
             log_first_person_transform_once(views_begin, mono_base_tf, fp_tf, delta.apply_hand_6dof);
             write_wvd_first_person_transform(views_begin + engine::offsets::kWvdFirstPersonTransform, fp_tf);
             write_wvd_first_person_transform(views_begin + engine::offsets::kWvdPrevFirstPersonTransform,
@@ -508,15 +515,15 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
         }
         float unused_ws = world_scale;
         if (wp_cb && wp_cb(matched_cam ? &cam_match.aim : nullptr, sbs_wp, unused_ws)) {
-            sbs_wp_delta = make_weapon_delta(sbs_wp);
             // In StereoSBS the 1P weapon uses true ~95deg eye FOV instead of Frostbite's 55deg
             // flat-screen FOV; lower the chin-mounted 1P mesh down to chest level to match F8.
-            sbs_wp_delta.base_y_offset = std::clamp(
-                g_weapon_y_offset.load(std::memory_order_relaxed), -0.40f, 0.20f);
-            sbs_wp_delta.base_z_offset = -0.04f;
+            sbs_wp_delta = weapon_delta_for(sbs_wp);
         }
     }
 
+    float rig_tf[16]{};
+    const int arm_sync = g_arm_sync.load(std::memory_order_relaxed);
+    const bool have_rig = matched_cam && choose_rig_transform(arm_sync, cam_match, rig_tf);
     std::lock_guard<std::mutex> lock(g_state_mutex);
     for (int i = 0; i < 2; ++i) {
         const uintptr_t wvd = (i == 0) ? wvd0 : wvd1;
@@ -542,7 +549,7 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
         if (do_wp_sbs) {
             float fp_tf[16]{};
             math::compute_first_person_weapon_view_transform(
-                base_main_tf, patched_eye, sbs_wp_delta, world_scale, fp_tf);
+                base_main_tf, patched_eye, sbs_wp_delta, world_scale, fp_tf, have_rig ? rig_tf : nullptr);
             if (i == 0) {
                 log_first_person_transform_once(wvd0, base_main_tf, fp_tf, sbs_wp_delta.apply_hand_6dof);
             }
@@ -566,6 +573,33 @@ void detour_build_world_views(uintptr_t wrm, uint32_t view_count, uint32_t frame
 }
 
 }  // namespace
+
+void set_arm_sync(int mode) { g_arm_sync.store(std::clamp(mode, 0, 3), std::memory_order_relaxed); }
+
+bool choose_rig_transform(int mode, const hooks::CameraPatchMatch& cam, float out[16]) {
+    if (mode == 3) {
+        std::memcpy(out, cam.previous_transform, sizeof(cam.previous_transform));
+    } else if (mode == 1 || mode == 2) {
+        if (cam.trail.count < mode) return false;
+        const AimRecord& r = cam.trail.records[mode - 1];
+        math::turn_transform_to(cam.base_transform, 3.14159265f - r.game_yaw, r.game_pitch, out);
+    } else {
+        return false;
+    }
+    // A large gap is a respawn, a cut or a camera that isn't the soldier's.
+    const float* b = cam.base_transform;
+    const float along = b[8] * out[8] + b[9] * out[9] + b[10] * out[10];
+    const float up = b[4] * out[4] + b[5] * out[5] + b[6] * out[6];
+    const float moved = std::hypot(b[12] - out[12], b[13] - out[13], b[14] - out[14]);
+    return along > 0.94f && up > 0.94f && moved < 0.6f;
+}
+
+math::FirstPersonWeaponDelta weapon_delta_for(const xr::WeaponHandPose& pose) {
+    math::FirstPersonWeaponDelta d = make_weapon_delta(pose);
+    d.base_y_offset = std::clamp(g_weapon_y_offset.load(std::memory_order_relaxed), -0.40f, 0.20f);
+    d.base_z_offset = -0.04f;
+    return d;
+}
 
 bool install_stereo_sbs_hook(StereoPairProvider provider) {
     if (g_installed) {

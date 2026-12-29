@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hooks/camera_hook.hpp"
 #include "xr/xr_session.hpp"
 
 #include <cstdint>
@@ -36,6 +37,11 @@ void remove_stereo_sbs_hook();
 void set_weapon_6dof_provider(WeaponPoseProvider provider);
 void set_weapon_6dof_enabled(bool enabled);
 void set_weapon_y_offset(float y_offset_m);
+// Which moment the game placed the arms at: 0 camera, 1 latest aim, 2 aim before it, 3 previous camera.
+void set_arm_sync(int mode);
+bool choose_rig_transform(int mode, const hooks::CameraPatchMatch& cam, float out[16]);
+// The weapon placement used for StereoSBS rendering.
+math::FirstPersonWeaponDelta weapon_delta_for(const xr::WeaponHandPose& pose);
 void set_world_view_mode(WorldViewMode mode);
 void set_stereo_sbs_active(bool active);
 void notify_sbs_respawn();

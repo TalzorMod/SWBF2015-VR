@@ -98,6 +98,7 @@ inline constexpr size_t kAimAssistYaw = 0x0014;
 inline constexpr size_t kAimAssistPitch = 0x0018;
 inline constexpr size_t kAimAssistYawTarget = 0x0060;
 inline constexpr size_t kAimAssistPitchTarget = 0x0064;
+inline constexpr size_t kAimAssistTurnTimer = 0x00C0;  // Dec 2026 only: seconds the stick has been held over
 inline constexpr size_t kGrViewParams = 0x0058;
 inline constexpr size_t kGrPrevRenderViews = 0x0068;
 

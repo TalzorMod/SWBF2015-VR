@@ -1,10 +1,10 @@
-# SWBF2015-VR (`v1.2.0`) — by **TalzorMod**
+# SWBF2015-VR (`v1.3.0`) — by **TalzorMod**
 
 **Native DirectX 11 OpenXR VR Mod for *Star Wars Battlefront (2015) Ultimate Edition***
 
 > [Deutsche Anleitung / German README](README_DE.md) · Project by **[TalzorMod](https://github.com/TalzorMod)**
 
-SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native dual-eye 3D stereo VR**, **6DOF hand-aiming with synchronized tracked 1P blasters**, **two-handed virtual stock stabilization**, **horizon lock**, **live weapon grip offsets**, **floating 3D in-game HUD**, **controller haptics**, and an **in-headset quick-settings menu** to Frostbite 3's *Star Wars Battlefront (2015)* via **OpenXR** — no VorpX, no external injector, and no runtime dependencies.
+SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native dual-eye 3D stereo VR**, **6DOF hand-aiming with barrel-origin firing (`Fire From Gun`) and per-weapon grip & muzzle offsets**, **arm-sync stabilization**, **two-handed virtual stock**, **horizon lock**, **floating 3D in-game HUD**, **controller haptics**, and an **in-headset quick-settings menu** to Frostbite 3's *Star Wars Battlefront (2015)* via **OpenXR** — no VorpX, no external injector, and no runtime dependencies.
 
 > **IMPORTANT — OFFLINE ONLY (SKIRMISH & MISSIONS)**
 > This mod is strictly built for **offline single-player Skirmish and Missions**. It includes an offline safety guard that blocks online/multiplayer launch arguments and verifies supported `starwarsbattlefront.exe` builds — both the **December 2026 Steam / EA App build** (`0x6B06E443`) and the **original January 2017 Ultimate Edition build** (`0x586BB774`). **Remove `dinput8.dll` before playing online multiplayer.**
@@ -14,13 +14,15 @@ SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native du
 ## Key Features
 
 - **True Native Dual-Eye Stereo 3D (`StereoSBS`) & 6DOF Mono (`Mono6DOF`)**: Hooks Frostbite's `WorldRenderModule::buildWorldViews` to render full-resolution per-eye D3D11 textures with asymmetric OpenXR eye FOVs, exact IPD, and rock-solid frame-matched camera tracking.
-- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, head/hand move direction, anti-aliasing, HBAO, eye resolution scale, snap-turn, horizon lock, thumbrest D-pad, comfort vignette, live weapon grip offsets & angle, weapon smoothing, two-handed grip, left-handed mode, seated height offset, HUD toggle & HUD scale, reticle style, gestures, and haptics live inside your headset — and save directly to `swbfvr.ini`.
-- **Decoupled 6DOF Hand-Aim & Head-Aim (`F11` or `Menu + X`)**:
-  - **Hand 6DOF (Cyan 3D reticle)**: Aim independently with your VR motion controller while your 1P blaster stays locked to your hand with synchronized display-time tracking, adjustable grip offsets, and optional speed-adaptive smoothing.
+- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, head/hand move direction, anti-aliasing, HBAO, eye resolution scale, turn mode & max turn speed, snap-turn, horizon lock, thumbrest D-pad, comfort vignette, per-weapon grip & muzzle offsets, Fire From Gun, arm sync, weapon smoothing, two-handed grip, left-handed mode, seated height offset, HUD toggle & HUD scale, reticle style, gestures, and haptics live inside your headset — settings **auto-save** to `swbfvr.ini` when you close the menu!
+- **Decoupled 6DOF Hand-Aim, Fire From Gun & Per-Weapon Offsets (`F11` or `Menu + X`)**:
+  - **Fire From Gun (`fire_from_gun = 1`)**: Shots in 6DOF Hand-Aim originate directly from the drawn blaster barrel instead of the camera eye, with live per-weapon **Muzzle Forward / Down-Up / Left-Right** tuning.
+  - **Per-Weapon Grip & Muzzle Offsets (`[weapons]`)**: Automatically recognizes your active blaster and recalls its own grip & muzzle offsets (or switch any weapon back to shared defaults via **`Offsets For`**). Optional community-tuned presets for 9 blasters (`DH-17`, `DLT-19`, `E-11`, `EE-3`, `RT-97C`, `SE-14C`, `T-21B`, `Relby-V10`, `X-8 Night Sniper`) are included in `presets/weapon_offsets_example.ini`.
+  - **Hand 6DOF (Cyan 3D reticle) & Arm Sync (`arm_sync = 1`)**: Aim independently with your VR motion controller while your 1P blaster and arms stay locked cleanly to your hand even during fast movement and turning, with adjustable grip offsets and speed-adaptive smoothing.
   - **Head-Oriented Locomotion (On by default, `Move Dir: Head / Hand`)**: Push forward to move where your head is looking even while aiming your blaster sideways.
   - **Head-Aim (Gold 3D reticle)**: Look-to-aim mode for relaxed seated or gamepad-style play.
   - **Two-Handed Grip ("Virtual Stock")**: Grip with your off-hand in front of the blaster (`10–65 cm`) in Hand-Aim mode to stabilize your barrel along both hands, with haptic confirmation and Star Card bumper protection.
-  - **Horizon Lock (On by default)**: Keeps view pitch locked to your head/hand while on foot so look-stick drift or recoil cannot tilt your horizon (flight pitch in starfighters stays untouched).
+  - **Horizon Lock & Max Turn Speed (`turn_speed_deg = 180`)**: Keeps view pitch locked to your head/hand while on foot and caps runaway Frostbite smooth-turn stick acceleration (flight pitch in starfighters stays untouched).
 - **Projective Sky & Cloud Fix**: Corrects Frostbite's `PhysicalSky` frustum corner rays for asymmetric VR lenses — zero lens distortion or sky drift.
 - **Crisp Frostbite VR Visuals**: Native **Frostbite SMAA 1x** (or independent **Per-Eye TAA**), **stereo-safe single-frame HBAO**, LOD boost (`1.35×`), sharper texture mip bias (`-0.32`), `16×` anisotropic filtering, and optional CAS sharpening.
 - **Real In-Game 2D HUD in 3D VR (`F7` or `Menu + Y`)**: Renders minimap, health, blaster cooling bar, Star Cards, objectives, and pause menus on a comfortable floating 3D stereo plane (`2.2 m`) while masking the flat center crosshair during live aiming.
@@ -31,7 +33,7 @@ SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native du
 
 ## Installation (No Installer Needed)
 
-1. Download **`SWBF2015-VR-v1.2.0-win64.zip`** from the [Releases](../../releases) page.
+1. Download **`SWBF2015-VR-v1.3.0-win64.zip`** from the [Releases](../../releases) page.
 2. Extract **`dinput8.dll`** and **`swbfvr.ini`** directly into your *Star Wars Battlefront (2015)* installation folder (right next to `starwarsbattlefront.exe`), e.g.:
    - Steam: `C:\Program Files (x86)\Steam\steamapps\common\STAR WARS Battlefront\`
    - EA App / Origin: `C:\Program Files\EA Games\STAR WARS Battlefront\`
@@ -86,8 +88,8 @@ A quick tap on the left **Menu** button (or **Left Trackpad Press** on Valve Ind
 ### Inside the In-VR Quick-Settings Menu (`F8` / `Menu + R3`)
 - **Thumbstick Up / Down**: Navigate items
 - **Thumbstick Left / Right** or **`A`**: Adjust value / toggle / execute
-- **`B`** (or `Menu + R3` / `F8`): Close menu cleanly without triggering crouch/roll in-game
-- **`Save swbfvr.ini`** (bottom of menu): Persists all live settings atomically to `swbfvr.ini`
+- **`B`** (or `Menu + R3` / `F8`): Close menu cleanly without triggering crouch/roll in-game (automatically saves any changed settings to `swbfvr.ini` in the background)
+- **`Save swbfvr.ini`** (bottom of menu): Also lets you persist settings immediately on demand
 
 ---
 
@@ -127,5 +129,5 @@ ctest --test-dir build --output-on-failure
 ## Credits, License & Disclaimer
 
 Created by **TalzorMod** and released under the [MIT License](LICENSE).  
-Special thanks to **LordBeardsteak** for contributing the December 2026 Steam/EA build port, weapon judder/sync fix, horizon lock, live grip offsets, thumbrest D-pad, and crash recorder, and to the Flat2VR Modding community for testing and feedback.  
+Special thanks to **LordBeardsteak** for contributing the December 2026 Steam/EA build port, Fire From Gun & per-weapon offsets system, arm-sync & weapon judder fixes, smooth turn-speed cap, horizon lock, live grip offsets, thumbrest D-pad, and crash recorder, and to the Flat2VR Modding community for testing and feedback.  
 *Star Wars Battlefront* and *Frostbite* are trademarks of Electronic Arts Inc. and Lucasfilm Ltd. This is an unofficial, non-commercial, fan-made open-source project not affiliated with EA, DICE, or Disney/Lucasfilm.

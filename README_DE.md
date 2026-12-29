@@ -1,10 +1,10 @@
-# SWBF2015-VR (`v1.2.0`) — von **TalzorMod**
+# SWBF2015-VR (`v1.3.0`) — von **TalzorMod**
 
 **Nativer DirectX-11-OpenXR-VR-Mod für *Star Wars Battlefront (2015) Ultimate Edition***
 
 > [English README](README.md) · Projekt von **[TalzorMod](https://github.com/TalzorMod)**
 
-SWBF2015-VR ist ein eigenständiger `dinput8.dll`-Proxy-Mod für **echtes natives Stereo-3D-VR**, **6DOF-Hand-Aiming mit synchron getrackten 1P-Blastern**, **Zweihand-Waffenstabilisierung**, **Horizon-Lock**, **Live-Waffen-Offsets**, **schwebendes 3D-In-Game-HUD**, **Controller-Haptik** und ein **In-VR-Schnellmenü** über **OpenXR** — komplett ohne VorpX, ohne externes Programm und ohne zusätzliche Laufzeitbibliotheken.
+SWBF2015-VR ist ein eigenständiger `dinput8.dll`-Proxy-Mod für **echtes natives Stereo-3D-VR**, **6DOF-Hand-Aiming mit echten Lauf-Schüssen (`Fire From Gun`) und waffenspezifischen Grip-/Muzzle-Offsets**, **Arm-Sync-Stabilisierung**, **Zweihand-Waffenstabilisierung**, **Horizon-Lock**, **schwebendes 3D-In-Game-HUD**, **Controller-Haptik** und ein **In-VR-Schnellmenü** über **OpenXR** — komplett ohne VorpX, ohne externes Programm und ohne zusätzliche Laufzeitbibliotheken.
 
 > **WICHTIG — NUR OFFLINE (GEFECHT / SKIRMISH & MISSIONEN)**
 > Dieser Mod ist ausschließlich für **Offline-Gefechte (Skirmish) und Missionen** gedacht. Ein integrierter Offline-Safety-Guard unterstützt sowohl das **Dezember-2026-Update (Steam & EA App, PE-Timestamp `0x6B06E443`)** als auch die **ursprüngliche Januar-2017-Ultimate-Edition (`0x586BB774`)** und blockiert Online-Multiplayer-Flags. **Entferne `dinput8.dll`, bevor du online spielst.**
@@ -14,13 +14,15 @@ SWBF2015-VR ist ein eigenständiger `dinput8.dll`-Proxy-Mod für **echtes native
 ## Features
 
 - **Echtes natives Stereo-3D (`StereoSBS`) & 6DOF-Mono (`Mono6DOF`)** über `F6` / `Menu + B` mit nativen Frostbite-Pro-Auge-Rendertargets (bis `4096×3288`/Auge), asymmetrischem FOV und 100 % frame-synchronem Kamera-Tracking.
-- **In-VR-Schnellmenü (`F8` / `Menu + R3`)**: Direkt im D3D11-Stereo-Blitter gerendertes 3D-Holo-Menü (0 ms Overhead im geschlossenen Zustand). Alle wichtigen VR-, Komfort-, Bewegungsrichtungs-, HUD-Größen-, Waffen-Grip- und Grafik-Optionen lassen sich direkt im Headset umstellen und über **`Save swbfvr.ini`** dauerhaft speichern.
-- **Kopf- & 6DOF-Hand-Aiming (`F11` / `Menu + X`)**:
-  - **Hand 6DOF (Cyan-Fadenkreuz)**: Freies Zielen mit dem VR-Controller inkl. Display-Time-synchronem 6DOF-1P-Waffen-Tracking (ohne Hand-Judder), live einstellbaren Griff-Offsets (`±30 cm` / `±45°`) und optionalem adaptivem Weapon-Smoothing.
+- **In-VR-Schnellmenü (`F8` / `Menu + R3`)**: Direkt im D3D11-Stereo-Blitter gerendertes 3D-Holo-Menü (0 ms Overhead im geschlossenen Zustand). Alle wichtigen VR-, Komfort-, Bewegungsrichtungs-, HUD-Größen-, Waffen-Grip-/Muzzle-, Arm-Sync- und Grafik-Optionen lassen sich direkt im Headset umstellen und werden beim Schließen des Menüs **automatisch** (oder sofort über `Save swbfvr.ini`) gespeichert.
+- **Kopf- & 6DOF-Hand-Aiming, Fire From Gun & Pro-Waffe-Offsets (`F11` / `Menu + X`)**:
+  - **Fire From Gun (`fire_from_gun = 1`)**: Blaster-Schüsse im 6DOF-Hand-Aim starten direkt aus dem gerenderten Waffenlauf statt aus der Kamera-Mitte — inkl. Live-Feintuning (`Muzzle Forward / Down-Up / Left-Right`).
+  - **Automatische Waffenerkennung & Pro-Waffe-Offsets (`[weapons]`)**: Erkennt den aktuellen Blaster automatisch und lädt/speichert für jede Waffe eigene Grip- und Muzzle-Offsets (oder schaltet per **`Offsets For`** auf geteilte Standard-Offsets um). Fertige Community-Presets für 9 Blaster liegen optional in `presets/weapon_offsets_example.ini`.
+  - **Hand 6DOF (Cyan-Fadenkreuz) & Arm Sync (`arm_sync = 1`)**: Freies Zielen mit dem VR-Controller inkl. Display-Time-synchronem 6DOF-1P-Waffen-Tracking und Arm-Sync-Abgleich ohne Wegdriften bei schneller Bewegung, plus live einstellbare Griff-Offsets (`±30 cm` / `±45°`) und adaptives Weapon-Smoothing.
   - **Kopf-orientierte Bewegung (`Move Dir: Head / Hand`, Standard `Head`)**: Beim Laufen im Hand-Aim-Modus bewegt sich die Spielfigur dorthin, wohin du schaust — auch wenn der Blaster zur Seite zeigt.
   - **Head-Aim (Gold-Fadenkreuz)**: Zielen über Kopfbewegung.
   - **Zweihand-Griff („Virtual Stock“)**: Im Hand-Aim-Modus stabilisiert das Greifen mit der Stützhand (`Grip` im Bereich `10–65 cm` vor dem Blaster) die Ausrichtung entlang beider Hände — inkl. Haptik-Bestätigung und Sternkarten-Schutz.
-  - **Horizon Lock (standardmäßig aktiv)**: Verhindert ungewolltes vertikales Kippen der Ansicht durch Stick oder Rückstoß zu Fuß (Raumjäger-Steuerung bleibt unberührt).
+  - **Horizon Lock & Max Turn Speed (`turn_speed_deg = 180`)**: Verhindert vertikales Kippen zu Fuß und begrenzt ausufernde Smooth-Turn-Beschleunigung am Stick (Raumjäger-Steuerung bleibt unberührt).
 - **Projektiver Himmels- & Wolken-Fix**: Korrigiert Frostbites `PhysicalSky`-Strahlen für asymmetrische VR-Linsen ohne Lupenverzerrung oder Wolken-Drift.
 - **Frostbite-Bildqualitäts-Engine**: Natives **Frostbite SMAA 1x** (oder unabhängiges **Pro-Auge-TAA**), **stereo-sicheres Single-Frame-HBAO**, höheres Geometrie-LOD (`1.35`), schärferes Textur-Mip-Bias (`-0.32`), `16×` anisotrope Filterung und optionales CAS-Sharpening.
 - **Echtes In-Game-2D-HUD in 3D-VR (`F7` / `Menu + Y`)**: Projiziert Minimap, Lebensanzeige, Blaster-Hitze, Sternkarten, Missionsziele und Menüs als schwebende 3D-Ebene (`2,2 m` Tiefe) mit automatischer Ausblendung des 2D-Mittel-Fadenkreuzes beim Zielen.
@@ -31,7 +33,7 @@ SWBF2015-VR ist ein eigenständiger `dinput8.dll`-Proxy-Mod für **echtes native
 
 ## Installation (ohne Installer)
 
-1. **`SWBF2015-VR-v1.2.0-win64.zip`** von der [Releases](../../releases)-Seite herunterladen.
+1. **`SWBF2015-VR-v1.3.0-win64.zip`** von der [Releases](../../releases)-Seite herunterladen.
 2. **`dinput8.dll`** und **`swbfvr.ini`** direkt in das Spielverzeichnis neben `starwarsbattlefront.exe` kopieren, z. B.:
    - Steam: `C:\Program Files (x86)\Steam\steamapps\common\STAR WARS Battlefront\`
    - EA App / Origin: `C:\Program Files\EA Games\STAR WARS Battlefront\`
@@ -84,8 +86,8 @@ Ein kurzer Druck auf die linke **Menu**-Taste (auf Valve Index: **Linkes Trackpa
 ### Bedienung im In-VR-Schnellmenü (`F8` / `Menu + R3`)
 - **Stick Hoch / Runter**: Punkt auswählen
 - **Stick Links / Rechts** oder **`A`**: Wert ändern / umschalten / ausführen
-- **`B`** (oder `Menu + R3` / `F8`): Menü schließen (ohne Ducken/Ausweichen im Spiel auszulösen)
-- **`Save swbfvr.ini`** (ganz unten): Speichert alle geänderten Werte dauerhaft in `swbfvr.ini`
+- **`B`** (oder `Menu + R3` / `F8`): Menü schließen (ohne Ducken/Ausweichen im Spiel auszulösen; geänderte Einstellungen werden automatisch im Hintergrund in `swbfvr.ini` gespeichert)
+- **`Save swbfvr.ini`** (ganz unten): Speichert alle Werte zusätzlich sofort auf Knopfdruck
 
 ---
 
@@ -103,5 +105,5 @@ ctest --test-dir build --output-on-failure
 ## Danksagung, Lizenz & Hinweis
 
 Entwickelt von **TalzorMod**, veröffentlicht unter der [MIT-Lizenz](LICENSE).  
-Besonderer Dank an **LordBeardsteak** für den Port auf das Dezember-2026-Steam/EA-Update, den Waffen-Judder-/Sync-Fix, Horizon-Lock, Live-Grip-Offsets, Thumbrest-D-Pad und Crash-Recorder sowie an die Flat2VR-Modding-Community für Tests und Feedback.  
+Besonderer Dank an **LordBeardsteak** für den Port auf das Dezember-2026-Steam/EA-Update, Fire From Gun & waffenspezifische Offsets, Arm-Sync & Waffen-Judder-Fixes, Smooth-Turn-Limit, Horizon-Lock, Live-Grip-Offsets, Thumbrest-D-Pad und Crash-Recorder sowie an die Flat2VR-Modding-Community für Tests und Feedback.  
 *Star Wars Battlefront* und *Frostbite* sind Marken von Electronic Arts Inc. und Lucasfilm Ltd. Dies ist ein inoffizielles, nicht-kommerzielles Open-Source-Community-Projekt.

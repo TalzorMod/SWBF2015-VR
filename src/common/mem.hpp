@@ -27,6 +27,9 @@ struct ModuleInfo {
 };
 
 bool safe_read(uintptr_t addr, void* out_buf, size_t len);
+// Same for writing. Unlike WriteProcessMemory it doesn't first measure the surrounding memory region, which
+// takes milliseconds in this game's multi-gigabyte heaps.
+bool safe_write(uintptr_t addr, const void* buf, size_t len);
 ModuleInfo get_main_module_info();
 std::optional<SectionInfo> find_section(const ModuleInfo& mod, std::string_view name);
 
