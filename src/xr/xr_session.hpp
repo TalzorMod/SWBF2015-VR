@@ -56,6 +56,7 @@ struct WeaponHandPose {
 };
 
 using HeadAimQueryFn = std::function<HeadAimTracking()>;
+using MuzzleOriginQueryFn = std::function<bool(math::Vec3& out_offset_m)>;
 
 struct PerfWindowStats {
     float max_frame_ms = 0.0f;
@@ -97,6 +98,7 @@ struct XrStatusSnapshot {
     float reticle_depth_m = 12.0f;
     bool vr_hud = true;
     float vr_hud_scale = 1.0f;
+    float vr_hud_opacity = 1.0f;
     float vr_hud_depth_m = 2.2f;
     bool vr_hud_mask_center = true;
     bool vr_hud_active = false;
@@ -144,6 +146,7 @@ public:
                     bool mirror_native_to_desktop = true);
 
     void set_head_aim_query(HeadAimQueryFn fn);
+    void set_muzzle_origin_query(MuzzleOriginQueryFn fn);
     bool get_latest_head_euler(float& out_yaw_rad, float& out_pitch_rad) const;
     bool get_latest_aim_euler(bool use_hand,
                               float hand_pitch_offset_deg,
@@ -189,6 +192,7 @@ public:
     void set_menu_overlay(bool visible, const uint8_t* rgba, uint32_t w, uint32_t h, uint32_t version);
     void set_vr_hud(bool enable);
     void set_vr_hud_scale(float scale);
+    void set_vr_hud_opacity(float opacity);
     void set_vr_hud_depth_m(float depth_m);
     void set_vr_hud_mask_center(bool mask);
     void set_haptic_rumble(float left_amp, float right_amp);

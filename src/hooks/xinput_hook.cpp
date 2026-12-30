@@ -51,6 +51,9 @@ uint64_t g_game_rumble_ms = 0;
 float g_pulse_haptic_amp[2]{0.0f, 0.0f};
 uint64_t g_pulse_haptic_until_ms[2]{0, 0};
 std::atomic<uint64_t> g_rumble_packets{0};
+std::atomic<bool> g_logged_first_vpad_btn{false};
+std::atomic<bool> g_logged_first_vpad_lstick{false};
+std::atomic<bool> g_logged_first_vpad_rstick{false};
 
 DWORD handle_xinput_get_state(XInputGetStateFn orig, DWORD user_index, XINPUT_STATE* state) {
     XINPUT_STATE physical{};
@@ -99,6 +102,27 @@ DWORD handle_xinput_get_state(XInputGetStateFn orig, DWORD user_index, XINPUT_ST
     } else {
         state->Gamepad = vpad;
         state->dwPacketNumber = g_packet_counter.fetch_add(1, std::memory_order_relaxed);
+    }
+    const auto& out_gp = state->Gamepad;
+    if (out_gp.wButtons != 0 && !g_logged_first_vpad_btn.exchange(true, std::memory_order_relaxed)) {
+        log::write("xinput_hook: first button delivered (phys=%lu btn=0x%04X L=(%d,%d) R=(%d,%d))",
+                   static_cast<unsigned long>(phys_res), static_cast<unsigned>(out_gp.wButtons),
+                   static_cast<int>(out_gp.sThumbLX), static_cast<int>(out_gp.sThumbLY),
+                   static_cast<int>(out_gp.sThumbRX), static_cast<int>(out_gp.sThumbRY));
+    }
+    if ((std::abs(out_gp.sThumbLX) > 6000 || std::abs(out_gp.sThumbLY) > 6000) &&
+        !g_logged_first_vpad_lstick.exchange(true, std::memory_order_relaxed)) {
+        log::write("xinput_hook: first LEFT stick delivered (phys=%lu btn=0x%04X L=(%d,%d) R=(%d,%d))",
+                   static_cast<unsigned long>(phys_res), static_cast<unsigned>(out_gp.wButtons),
+                   static_cast<int>(out_gp.sThumbLX), static_cast<int>(out_gp.sThumbLY),
+                   static_cast<int>(out_gp.sThumbRX), static_cast<int>(out_gp.sThumbRY));
+    }
+    if ((std::abs(out_gp.sThumbRX) > 6000 || std::abs(out_gp.sThumbRY) > 6000) &&
+        !g_logged_first_vpad_rstick.exchange(true, std::memory_order_relaxed)) {
+        log::write("xinput_hook: first RIGHT stick delivered (phys=%lu btn=0x%04X L=(%d,%d) R=(%d,%d))",
+                   static_cast<unsigned long>(phys_res), static_cast<unsigned>(out_gp.wButtons),
+                   static_cast<int>(out_gp.sThumbLX), static_cast<int>(out_gp.sThumbLY),
+                   static_cast<int>(out_gp.sThumbRX), static_cast<int>(out_gp.sThumbRY));
     }
     return ERROR_SUCCESS;
 }

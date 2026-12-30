@@ -39,6 +39,7 @@ enum class VrMenuItemId : int {
     HeightOffset,
     VrHud,
     VrHudScale,
+    VrHudOpacity,
     ReticleStyle,
     MeleeGesture,
     CoolingGesture,

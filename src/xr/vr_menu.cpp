@@ -261,6 +261,9 @@ std::string format_item_value(VrMenuItemId id, const VrMenuDisplayState& st) {
         case VrMenuItemId::VrHudScale:
             std::snprintf(buf, sizeof(buf), "%.0f%%", c.vr_hud_scale * 100.0f);
             return buf;
+        case VrMenuItemId::VrHudOpacity:
+            std::snprintf(buf, sizeof(buf), "%.0f%%", c.vr_hud_opacity * 100.0f);
+            return buf;
         case VrMenuItemId::ReticleStyle:
             if (!c.vr_reticle) return "OFF";
             return (c.reticle_style == "dot") ? "Center Dot" : "Crosshair";
@@ -316,6 +319,7 @@ const char* VrMenu::item_label(VrMenuItemId id) {
         case VrMenuItemId::HeightOffset:    return "Height Offset";
         case VrMenuItemId::VrHud:           return "VR HUD";
         case VrMenuItemId::VrHudScale:      return "HUD Scale";
+        case VrMenuItemId::VrHudOpacity:    return "HUD Opacity";
         case VrMenuItemId::ReticleStyle:    return "Reticle";
         case VrMenuItemId::MeleeGesture:    return "Melee Swing";
         case VrMenuItemId::CoolingGesture:  return "Cooling Tap";
@@ -386,19 +390,20 @@ VrMenuAction VrMenu::update_input(const ControllerState& ctrl,
         ? ((std::fabs(ctrl.move_x) >= std::fabs(ctrl.look_x)) ? ctrl.move_x : ctrl.look_x)
         : 0.0f;
 
+    const uint16_t dp = ctrl.active ? static_cast<uint16_t>(ctrl.dpad | ctrl.raw_dpad) : 0u;
     int v_dir = 0;
-    if (keys.up || stick_y >= kAxisOn) {
+    if (keys.up || (dp & XINPUT_GAMEPAD_DPAD_UP) || stick_y >= kAxisOn) {
         v_dir = -1;  // Move selection up
-    } else if (keys.down || stick_y <= -kAxisOn) {
+    } else if (keys.down || (dp & XINPUT_GAMEPAD_DPAD_DOWN) || stick_y <= -kAxisOn) {
         v_dir = 1;   // Move selection down
     } else if (std::fabs(stick_y) > kAxisOff && nav_v_dir_ != 0) {
         v_dir = nav_v_dir_;
     }
 
     int h_dir = 0;
-    if (keys.left || stick_x <= -kAxisOn) {
+    if (keys.left || (dp & XINPUT_GAMEPAD_DPAD_LEFT) || stick_x <= -kAxisOn) {
         h_dir = -1;
-    } else if (keys.right || stick_x >= kAxisOn) {
+    } else if (keys.right || (dp & XINPUT_GAMEPAD_DPAD_RIGHT) || stick_x >= kAxisOn) {
         h_dir = 1;
     } else if (std::fabs(stick_x) > kAxisOff && nav_h_dir_ != 0) {
         h_dir = nav_h_dir_;
@@ -498,15 +503,15 @@ bool VrMenu::render_if_needed(const VrMenuDisplayState& state, uint64_t now_ms) 
                   state.cfg.horizon_lock ? 1 : 0);
     std::string sig = sig_buf;
     {
-        char extra[160]{};
-        std::snprintf(extra, sizeof(extra), "|g%.2f,%.2f,%.2f,%.0f,%d,%d,%d,%.2f,%.2f,%.2f,%.0f,%d,%d|%s|hs%.2f",
+        char extra[176]{};
+        std::snprintf(extra, sizeof(extra), "|g%.2f,%.2f,%.2f,%.0f,%d,%d,%d,%.2f,%.2f,%.2f,%.0f,%d,%d|%s|hs%.2f|ho%.2f",
                       state.cfg.grip_right_m, state.cfg.grip_up_m,
                       state.cfg.grip_forward_m, state.cfg.hand_pitch_offset_deg, state.cfg.weapon_smoothing,
                       state.cfg.thumbrest_dpad ? 1 : 0, state.cfg.fire_from_gun ? 1 : 0,
                       state.cfg.muzzle_forward_m, state.cfg.muzzle_up_m, state.cfg.muzzle_right_m,
                       state.cfg.turn_speed_deg, state.cfg.arm_sync,
                       state.weapon_own ? 1 : (state.weapon_pending ? 2 : 0),
-                      state.cfg.locomotion_mode.c_str(), state.cfg.vr_hud_scale);
+                      state.cfg.locomotion_mode.c_str(), state.cfg.vr_hud_scale, state.cfg.vr_hud_opacity);
         sig += state.weapon;
         sig += extra;
     }

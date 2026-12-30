@@ -92,6 +92,10 @@ cbuffer BlitParams : register(b0) {
     float menuInvSpanW;
     float menuInvSpanH;
     float menuEyeShiftX;
+    float hudOpacity;
+    float _pad0;
+    float _pad1;
+    float _pad2;
 };
 Texture2D srcTex : register(t0);
 Texture2D hudTex : register(t1);
@@ -195,8 +199,9 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
                 float edge_y = smoothstep(0.002, 0.025, hudUV.y) * smoothstep(0.998, 0.975, hudUV.y);
                 out_col *= (1.0 - hudMenuDim * edge_x * edge_y);
             }
-            hud_alpha *= center_mask;
-            float3 hud_rgb = hud.rgb * center_mask;
+            float eff_a = center_mask * saturate(hudOpacity);
+            hud_alpha *= eff_a;
+            float3 hud_rgb = hud.rgb * eff_a;
             out_col = out_col * (1.0 - saturate(hud_alpha)) + hud_rgb;
         }
     }
@@ -519,6 +524,7 @@ struct HudOverlayParams {
     float aspect = 1.7777778f;
     bool mask_center = false;
     float menu_dim = 0.0f;
+    float opacity = 1.0f;
 };
 
 struct MenuOverlayParams {
@@ -540,6 +546,7 @@ struct XrTheaterSession::Impl {
     mutable std::mutex cam_mutex;
     mutable std::mutex head_aim_query_mutex;
     HeadAimQueryFn head_aim_query;
+    MuzzleOriginQueryFn muzzle_origin_query;
 
     XrInstance instance = XR_NULL_HANDLE;
     XrSystemId system_id = XR_NULL_SYSTEM_ID;
@@ -714,6 +721,7 @@ struct XrTheaterSession::Impl {
     std::atomic<float> vignette_strength_cfg{0.0f};
     std::atomic<bool> vr_hud_cfg{true};
     std::atomic<float> vr_hud_scale_cfg{1.0f};
+    std::atomic<float> vr_hud_opacity_cfg{1.0f};
     std::atomic<float> vr_hud_depth_cfg{2.2f};
     std::atomic<bool> vr_hud_mask_center_cfg{true};
     std::atomic<float> haptic_left_req{0.0f};
@@ -1176,7 +1184,7 @@ struct XrTheaterSession::Impl {
 
         if (!blit_cb) {
             D3D11_BUFFER_DESC cbd{};
-            cbd.ByteWidth = 128;
+            cbd.ByteWidth = 144;
             cbd.Usage = D3D11_USAGE_DYNAMIC;
             cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
             cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -1358,7 +1366,8 @@ struct XrTheaterSession::Impl {
         rsci.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
         xrCreateReferenceSpace(session, &rsci, &view_space);
 
-        actions.create(instance, session, frame_controller_ext_enabled);
+        const bool is_krvr = (runtime_name.find("KRVR") != std::string::npos);
+        actions.create(instance, session, frame_controller_ext_enabled, !is_krvr);
 
         initialized = true;
         last_error.clear();
@@ -1583,8 +1592,12 @@ struct XrTheaterSession::Impl {
             float menu_inv_span_w;
             float menu_inv_span_h;
             float menu_eye_shift_x;
+            float hud_opacity;
+            float pad0;
+            float pad1;
+            float pad2;
         };
-        static_assert(sizeof(BlitParamsCB) == 128, "BlitParamsCB must match 128-byte HLSL cbuffer");
+        static_assert(sizeof(BlitParamsCB) == 144, "BlitParamsCB must match 144-byte HLSL cbuffer");
 
         ID3D11ShaderResourceView* active_hud_srv = nullptr;
         if (hud_params != nullptr) {
@@ -1656,6 +1669,10 @@ struct XrTheaterSession::Impl {
                 cb->menu_inv_span_h = 0.5f;
                 cb->menu_eye_shift_x = 0.0f;
             }
+            cb->hud_opacity = hud_on ? std::clamp(hud_params->opacity, 0.2f, 1.0f) : 1.0f;
+            cb->pad0 = 0.0f;
+            cb->pad1 = 0.0f;
+            cb->pad2 = 0.0f;
             ctx->Unmap(blit_cb, 0);
         }
 
@@ -1794,6 +1811,15 @@ struct XrTheaterSession::Impl {
             fn = head_aim_query;
         }
         return fn ? fn() : HeadAimTracking{};
+    }
+
+    bool query_muzzle_origin(math::Vec3& out_offset_m) const {
+        MuzzleOriginQueryFn fn;
+        {
+            std::lock_guard<std::mutex> ql(head_aim_query_mutex);
+            fn = muzzle_origin_query;
+        }
+        return fn ? fn(out_offset_m) : false;
     }
 };
 
@@ -2164,8 +2190,18 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                                         math::quat_from_pitch_rad(aim_tr.applied_pitch))
                             : math::quat_from_yaw_rad(frame_anchor_yaw);
                         const math::Vec3 aim_dir = math::rotate_vec3(aim_q, {0.0f, 0.0f, -1.0f});
+                        math::Vec3 gun_origin = frame_anchor_pos;
+                        if (aim_tr.live && aim_tr.is_hand) {
+                            math::Vec3 muzzle_off{};
+                            if (d.query_muzzle_origin(muzzle_off)) {
+                                const float inv_ws = 1.0f / eff_ws;
+                                gun_origin.x += muzzle_off.x * inv_ws;
+                                gun_origin.y += muzzle_off.y * inv_ws;
+                                gun_origin.z += muzzle_off.z * inv_ws;
+                            }
+                        }
                         const math::Vec3 aim_pt = math::compute_gun_reticle_world_point(
-                            frame_anchor_pos, mid_eye, aim_dir, ret_depth, eff_ws);
+                            gun_origin, mid_eye, aim_dir, ret_depth, eff_ws);
 
                         bool draw_ret[2]{false, false};
                         float ret_u[2]{0.5f, 0.5f};
@@ -2215,6 +2251,9 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                             d.capture_hud_from_backbuffer(device, context, backbuffer, bb_desc)) {
                             const float hud_scale = std::clamp(
                                 d.vr_hud_scale_cfg.load(std::memory_order_relaxed), 0.4f, 2.0f);
+                            const float hud_opacity = std::clamp(
+                                d.vr_hud_opacity_cfg.load(std::memory_order_relaxed), 0.2f, 1.0f);
+                            const float eff_hud_opacity = aim_tr.live ? hud_opacity : std::max(hud_opacity, 0.85f);
                             const float hud_depth = std::clamp(
                                 d.vr_hud_depth_cfg.load(std::memory_order_relaxed), 0.8f, 10.0f);
                             const float hud_aspect = static_cast<float>(bb_desc.Width) /
@@ -2239,6 +2278,7 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                                 eye_hud[i].aspect = hud_aspect;
                                 eye_hud[i].mask_center = mask_center;
                                 eye_hud[i].menu_dim = menu_dim;
+                                eye_hud[i].opacity = eff_hud_opacity;
                             }
                             flat_hud.srv_srgb = d.hud_copy_srv_srgb;
                             flat_hud.srv_unorm = d.hud_copy_srv_unorm;
@@ -2252,6 +2292,7 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                             flat_hud.aspect = hud_aspect;
                             flat_hud.mask_center = false;
                             flat_hud.menu_dim = 0.0f;
+                            flat_hud.opacity = 1.0f;
                             hud_ready = true;
                         }
                         d.hud_active_last_frame.store(hud_ready, std::memory_order_relaxed);
@@ -2474,8 +2515,18 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                                             math::quat_from_pitch_rad(aim_tr.applied_pitch))
                                 : math::quat_from_yaw_rad(frame_anchor_yaw);
                             const math::Vec3 aim_dir = math::rotate_vec3(aim_q, {0.0f, 0.0f, -1.0f});
+                            math::Vec3 gun_origin = frame_anchor_pos;
+                            if (aim_tr.live && aim_tr.is_hand) {
+                                math::Vec3 muzzle_off{};
+                                if (d.query_muzzle_origin(muzzle_off)) {
+                                    const float inv_ws = 1.0f / eff_ws;
+                                    gun_origin.x += muzzle_off.x * inv_ws;
+                                    gun_origin.y += muzzle_off.y * inv_ws;
+                                    gun_origin.z += muzzle_off.z * inv_ws;
+                                }
+                            }
                             const math::Vec3 aim_pt = math::compute_gun_reticle_world_point(
-                                frame_anchor_pos, sub_pos, aim_dir, ret_depth, eff_ws);
+                                gun_origin, sub_pos, aim_dir, ret_depth, eff_ws);
                             draw_mono_ret = math::project_world_point_to_eye_uv(
                                 aim_pt, sub_pos, sub_ori,
                                 submit_fov.angleLeft, submit_fov.angleRight,
@@ -2501,6 +2552,9 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                             d.capture_hud_from_backbuffer(device, context, backbuffer, bb_desc)) {
                             const float hud_scale = std::clamp(
                                 d.vr_hud_scale_cfg.load(std::memory_order_relaxed), 0.4f, 2.0f);
+                            const float hud_opacity = std::clamp(
+                                d.vr_hud_opacity_cfg.load(std::memory_order_relaxed), 0.2f, 1.0f);
+                            const float eff_hud_opacity = aim_tr.live ? hud_opacity : std::max(hud_opacity, 0.85f);
                             const float hud_aspect = static_cast<float>(bb_desc.Width) /
                                                      static_cast<float>(std::max(1u, bb_desc.Height));
                             const float half_tan_w = 0.62f * hud_scale;
@@ -2521,6 +2575,7 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                             mono_hud.aspect = hud_aspect;
                             mono_hud.mask_center = mask_center;
                             mono_hud.menu_dim = menu_dim;
+                            mono_hud.opacity = eff_hud_opacity;
 
                             flat_hud.srv_srgb = d.hud_copy_srv_srgb;
                             flat_hud.srv_unorm = d.hud_copy_srv_unorm;
@@ -2534,6 +2589,7 @@ bool XrTheaterSession::tick_frame(IDXGISwapChain* swap_chain,
                             flat_hud.aspect = hud_aspect;
                             flat_hud.mask_center = false;
                             flat_hud.menu_dim = 0.0f;
+                            flat_hud.opacity = 1.0f;
                             hud_ready = true;
                         }
                         d.hud_active_last_frame.store(hud_ready, std::memory_order_relaxed);
@@ -2810,6 +2866,12 @@ void XrTheaterSession::set_head_aim_query(HeadAimQueryFn fn) {
     d.head_aim_query = std::move(fn);
 }
 
+void XrTheaterSession::set_muzzle_origin_query(MuzzleOriginQueryFn fn) {
+    Impl& d = ensure_impl();
+    std::lock_guard<std::mutex> ql(d.head_aim_query_mutex);
+    d.muzzle_origin_query = std::move(fn);
+}
+
 bool XrTheaterSession::get_latest_head_euler(float& out_yaw_rad, float& out_pitch_rad) const {
     float head_yaw = 0.0f;
     bool hand_tracked = false;
@@ -3047,6 +3109,13 @@ void XrTheaterSession::set_vr_hud_scale(float scale) {
     log::write("xr: vr_hud_scale -> %.2f", clamped);
 }
 
+void XrTheaterSession::set_vr_hud_opacity(float opacity) {
+    Impl& d = ensure_impl();
+    const float clamped = std::clamp(opacity, 0.2f, 1.0f);
+    d.vr_hud_opacity_cfg.store(clamped, std::memory_order_relaxed);
+    log::write("xr: vr_hud_opacity -> %.2f", clamped);
+}
+
 void XrTheaterSession::set_vr_hud_depth_m(float depth_m) {
     Impl& d = ensure_impl();
     const float clamped = std::clamp(depth_m, 0.8f, 10.0f);
@@ -3260,6 +3329,7 @@ XrStatusSnapshot XrTheaterSession::status() const {
     snap.reticle_depth_m = impl_->reticle_depth_cfg.load(std::memory_order_relaxed);
     snap.vr_hud = impl_->vr_hud_cfg.load(std::memory_order_relaxed);
     snap.vr_hud_scale = impl_->vr_hud_scale_cfg.load(std::memory_order_relaxed);
+    snap.vr_hud_opacity = impl_->vr_hud_opacity_cfg.load(std::memory_order_relaxed);
     snap.vr_hud_depth_m = impl_->vr_hud_depth_cfg.load(std::memory_order_relaxed);
     snap.vr_hud_mask_center = impl_->vr_hud_mask_center_cfg.load(std::memory_order_relaxed);
     snap.vr_hud_active = impl_->hud_active_last_frame.load(std::memory_order_relaxed);

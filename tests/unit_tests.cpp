@@ -1089,6 +1089,10 @@ void test_stick_dpad() {
     check(st.dpad == 0, "centering releases");
     check(step(false, false, 0.5f, 0, st) == 0 && near_f(st.look_x, 0.5f), "stick turns again afterwards");
     step(true, false, 0, 0, st);
+    step(true, false, 0.1f, 0, st);
+    check(near_f(st.look_x, 0), "rest holds small stick movement");
+    check(step(false, false, 0.5f, 0, st) == 0 && near_f(st.look_x, 0.5f), "lifting off the rest gives the stick back at once");
+    step(true, false, 0, 0, st);
     check(step(true, false, 0, 0.9f, st) == XINPUT_GAMEPAD_DPAD_UP, "up"); step(true, false, 0, 0, st);
     check(step(true, false, -0.9f, 0, st) == XINPUT_GAMEPAD_DPAD_LEFT, "left"); step(true, false, 0, 0, st);
     check(step(true, false, 0.9f, 0, st) == XINPUT_GAMEPAD_DPAD_RIGHT, "right"); step(false, false, 0, 0, st);
@@ -1964,6 +1968,87 @@ void test_v120_pimax_locomotion_hud_steamframe() {
         check(menu.render_if_needed(disp, 1050), "Menu re-renders when locomotion_mode changes");
         disp.cfg.vr_hud_scale = 1.50f;
         check(menu.render_if_needed(disp, 1100), "Menu re-renders when vr_hud_scale changes");
+
+        // Physical D-pad navigates VR menu up/down cleanly
+        swbfvr::xr::ControllerState dc{};
+        dc.active = true;
+        dc.raw_dpad = XINPUT_GAMEPAD_DPAD_DOWN;
+        const auto da = menu.update_input(dc, {}, 1250);
+        check(da.navigated && menu.selected_index() == 1, "Physical D-pad down navigates VR menu");
+    }
+}
+
+void test_v131_hud_opacity_and_muzzle_reticle() {
+    // 1. vr_hud_opacity config defaults, clamping, INI round-trip, and VrMenu re-render
+    {
+        swbfvr::config::Config def{};
+        check(near_f(def.vr_hud_opacity, 1.0f, 1e-4f), "Default vr_hud_opacity is 1.0");
+        def.vr_hud_opacity = 0.60f;
+        const std::string ini = swbfvr::config::format_default_ini(def);
+        swbfvr::config::Config reloaded{};
+        swbfvr::config::parse_ini(ini, reloaded);
+        check(near_f(reloaded.vr_hud_opacity, 0.60f, 1e-3f), "Round-trip vr_hud_opacity=0.60");
+
+        swbfvr::config::Config clamped{};
+        swbfvr::config::parse_ini("vr_hud_opacity = 0.05\n", clamped);
+        check(near_f(clamped.vr_hud_opacity, 0.20f, 1e-4f), "vr_hud_opacity lower clamp to 0.20");
+        swbfvr::config::parse_ini("vr_hud_opacity = 2.50\n", clamped);
+        check(near_f(clamped.vr_hud_opacity, 1.00f, 1e-4f), "vr_hud_opacity upper clamp to 1.00");
+
+        swbfvr::xr::VrMenu menu;
+        menu.set_open(true, 1000);
+        swbfvr::xr::VrMenuDisplayState disp{};
+        check(menu.render_if_needed(disp, 1000), "Initial v1.3.1 menu render");
+        disp.cfg.vr_hud_opacity = 0.50f;
+        check(menu.render_if_needed(disp, 1050), "Menu re-renders when vr_hud_opacity changes");
+    }
+
+    // 2. Fire-From-Gun 3D reticle ray aligns with live 3D muzzle origin during roomscale + hip-fire
+    {
+        constexpr float kDegToRad = 0.017453292519943295f;
+        const float sym_l = -60.0f * kDegToRad;
+        const float sym_r = 60.0f * kDegToRad;
+        const float sym_u = 50.0f * kDegToRad;
+        const float sym_d = -50.0f * kDegToRad;
+
+        // Player stepped 0.50 m right of anchor, holding blaster at hip (+0.20 m right, -0.25 m down, -0.80 m forward of eye)
+        const swbfvr::math::Vec3 anchor{0.0f, 0.0f, 0.0f};
+        const swbfvr::math::Vec3 eye{0.50f, 0.0f, 0.0f};
+        const swbfvr::math::Vec3 muzzle_off{0.70f, -0.25f, -0.80f};
+        const swbfvr::math::Vec3 gun_origin{anchor.x + muzzle_off.x, anchor.y + muzzle_off.y, anchor.z + muzzle_off.z};
+        const swbfvr::math::Vec3 aim_dir{0.0f, 0.0f, -1.0f};
+        const swbfvr::math::Quat eye_q{0.0f, 0.0f, 0.0f, 1.0f};
+
+        const swbfvr::math::Vec3 pt_muzzle = swbfvr::math::compute_gun_reticle_world_point(
+            gun_origin, eye, aim_dir, 12.0f, 1.0f);
+        check(near_f(pt_muzzle.x, 0.70f, 1e-5f) && near_f(pt_muzzle.y, -0.25f, 1e-5f) &&
+                  near_f(pt_muzzle.z, -12.0f, 1e-5f),
+              "Fire-From-Gun reticle stays strictly on live 3D muzzle ray at 12m eye depth");
+
+        float u_m = 0.0f, v_m = 0.0f;
+        check(swbfvr::math::project_world_point_to_eye_uv(
+                  pt_muzzle, eye, eye_q, sym_l, sym_r, sym_u, sym_d, u_m, v_m) &&
+                  u_m > 0.504f && v_m > 0.508f,
+              "Muzzle-origin reticle projects onto true barrel ray right/down of eye");
+
+        // Control: anchor-origin reticle would falsely drift left of eye (u < 0.49) during roomscale step right
+        const swbfvr::math::Vec3 pt_anchor = swbfvr::math::compute_gun_reticle_world_point(
+            anchor, eye, aim_dir, 12.0f, 1.0f);
+        float u_a = 0.0f, v_a = 0.0f;
+        check(swbfvr::math::project_world_point_to_eye_uv(
+                  pt_anchor, eye, eye_q, sym_l, sym_r, sym_u, sym_d, u_a, v_a) &&
+                  u_a < 0.490f,
+              "Control: anchor-origin reticle drifts left when stepping right in roomscale");
+
+        // Scaled world_scale = 2.0 converts muzzle offset cleanly into tracking space
+        const float ws = 2.0f;
+        const swbfvr::math::Vec3 gun_origin_ws{
+            anchor.x + muzzle_off.x / ws, anchor.y + muzzle_off.y / ws, anchor.z + muzzle_off.z / ws};
+        const swbfvr::math::Vec3 pt_ws = swbfvr::math::compute_gun_reticle_world_point(
+            gun_origin_ws, eye, aim_dir, 12.0f, ws);
+        check(near_f(pt_ws.x, 0.35f, 1e-5f) && near_f(pt_ws.y, -0.125f, 1e-5f) &&
+                  near_f(pt_ws.z, -6.0f, 1e-5f),
+              "Fire-From-Gun reticle respects world_scale when converting muzzle offset");
     }
 }
 
@@ -1991,6 +2076,7 @@ int main() {
     test_frostbite_quality_controls();
     test_v013_comfort_twohanded_gestures_and_menu();
     test_v120_pimax_locomotion_hud_steamframe();
+    test_v131_hud_opacity_and_muzzle_reticle();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "FAILED %d unit tests\n", g_failures);

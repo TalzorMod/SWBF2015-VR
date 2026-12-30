@@ -2,6 +2,19 @@
 
 All notable changes to **SWBF2015-VR** by **TalzorMod** are documented in this file.
 
+## [1.3.1] — Fire From Gun Reticle Alignment, Live HUD Opacity, KRVR Stick Fix & Jan 2017 Build Fix
+
+Thanks to **ccdeltabeta**, **rames**, and **ricogs400** for testing `v1.3.0` and sharing feedback!
+
+### Aiming & HUD Improvements
+- **`Fire From Gun` 3D Reticle Alignment**: When `Fire From Gun` is actively patching your blaster's shot origin, the 3D stereo reticle ray now projects directly from the live 3D gun muzzle instead of the soldier's camera anchor — keeping the crosshair aligned with actual blaster bolts during roomscale movement, physical turning, hip-fire, and close-range combat.
+- **Live `HUD Opacity` (`vr_hud_opacity`, `20%–100%` in `10%` steps)**: Adjust the transparency of the floating 3D VR HUD live in the In-VR menu (`F8` / `Menu + R3`, right below `HUD Scale`) — ideal for starfighter cockpits and clean immersion. Pause menus automatically stay legible (`>= 85%` opacity).
+
+### Compatibility & Controller Fixes
+- **KRVR / PSVR2 Sense Thumbstick Fix**: Scoped Steam Frame controller actions (`left_bumper`, `right_bumper`, `dpad_*`) strictly to runtimes advertising `XR_VALVE_frame_controller_interaction` and disabled unsupported `thumbrest` bindings on KRVR runtimes, restoring rock-solid PSVR2 Sense thumbstick input on Apple Vision Pro + KRVR while preserving full Quest, Valve Index, and Steam Frame functionality.
+- **Physical D-Pad Navigation in In-VR Menu**: Hardware D-pads (e.g. Valve Steam Frame) can now navigate and adjust the In-VR quick-settings menu directly, alongside a clean `StickDpadProcessor` release guard when brushing the modifier.
+- **Jan 2017 Ultimate Edition `Fire From Gun` Fix**: Expanded dynamic Frostbite type-table discovery (`firing_data::game_image()`) to scan writable Denuvo-renamed PE data sections (`.code`, `.sdata`, `.reloc`), fixing `Fire From Gun` and automatic weapon detection on the original January 2017 Ultimate Edition executable (`0x586BB774`) as well as the December 2026 build (`0x6B06E443`).
+
 ## [1.3.0] — Fire From Gun, Per-Weapon Grip & Muzzle Offsets, Arm Sync & Turn-Speed Cap
 
 Huge thanks to **LordBeardsteak** for contributing the Fire-From-Gun shot-origin system, automatic Frostbite weapon detection, per-weapon grip & muzzle offsets, tuned blaster presets, arm-sync alignment, smooth turn-speed cap, and menu auto-save!

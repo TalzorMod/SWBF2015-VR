@@ -133,7 +133,11 @@ Image game_image() {
             im.strings.push_back(sp);
             im.tables.push_back(sp);
             im.vtables.push_back(sp);
-        } else if (s.name == ".data" || s.name == "typeinfo" || s.name == "fieldinf") {
+        } else if (s.name == ".data" || s.name == "typeinfo" || s.name == "fieldinf" ||
+                   ((s.characteristics & IMAGE_SCN_MEM_WRITE) != 0 &&
+                    s.name != ".rsrc" && s.name != ".pdata" && s.name != ".idata" && s.name != ".tls")) {
+            // Denuvo-protected builds (e.g. Jan 2017 Ultimate Edition) rename writable
+            // Frostbite typeinfo/fieldinfo sections (e.g. .code / .sdata / .reloc).
             im.tables.push_back(sp);
         }
     }

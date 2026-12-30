@@ -179,6 +179,8 @@ void apply_kv(const std::string& key, const std::string& val, Config& cfg) {
         cfg.vr_hud = parse_bool(val, cfg.vr_hud);
     } else if (k == "vr_hud_scale") {
         cfg.vr_hud_scale = std::clamp(parse_float(val, cfg.vr_hud_scale), 0.4f, 2.0f);
+    } else if (k == "vr_hud_opacity") {
+        cfg.vr_hud_opacity = std::clamp(parse_float(val, cfg.vr_hud_opacity), 0.2f, 1.0f);
     } else if (k == "vr_hud_depth_m") {
         cfg.vr_hud_depth_m = std::clamp(parse_float(val, cfg.vr_hud_depth_m), 0.8f, 10.0f);
     } else if (k == "vr_hud_mask_center") {
@@ -418,6 +420,7 @@ std::string format_default_ini(const Config& cfg) {
         << "controller_shortcuts = " << (cfg.controller_shortcuts ? 1 : 0) << "\n"
         << "vr_hud = " << (cfg.vr_hud ? 1 : 0) << "\n"
         << "vr_hud_scale = " << cfg.vr_hud_scale << "\n"
+        << "vr_hud_opacity = " << cfg.vr_hud_opacity << "\n"
         << "vr_hud_depth_m = " << cfg.vr_hud_depth_m << "\n"
         << "vr_hud_mask_center = " << (cfg.vr_hud_mask_center ? 1 : 0) << "\n"
         << "vr_weapon_6dof = " << (cfg.vr_weapon_6dof ? 1 : 0) << "\n"
@@ -514,6 +517,7 @@ Config load(const std::filesystem::path& ini_path) {
     apply_env_override("SWBFVR_CONTROLLER_SHORTCUTS", "controller_shortcuts", cfg);
     apply_env_override("SWBFVR_VR_HUD", "vr_hud", cfg);
     apply_env_override("SWBFVR_VR_HUD_SCALE", "vr_hud_scale", cfg);
+    apply_env_override("SWBFVR_VR_HUD_OPACITY", "vr_hud_opacity", cfg);
     apply_env_override("SWBFVR_VR_HUD_DEPTH_M", "vr_hud_depth_m", cfg);
     apply_env_override("SWBFVR_VR_HUD_MASK_CENTER", "vr_hud_mask_center", cfg);
     apply_env_override("SWBFVR_VR_WEAPON_6DOF", "vr_weapon_6dof", cfg);

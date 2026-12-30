@@ -660,6 +660,18 @@ void apply_vr_menu_action(const xr::VrMenuAction& act, uint64_t now_ms) {
             log::write("menu: vr_hud_scale -> %.2f", sc);
             break;
         }
+        case xr::VrMenuItemId::VrHudOpacity: {
+            float op = 1.0f;
+            {
+                std::lock_guard<std::mutex> lock(g_cfg_mutex);
+                const float stepped = std::round((g_cfg.vr_hud_opacity + dir * 0.10f) * 10.0f) / 10.0f;
+                g_cfg.vr_hud_opacity = std::clamp(stepped, 0.20f, 1.00f);
+                op = g_cfg.vr_hud_opacity;
+            }
+            g_xr.set_vr_hud_opacity(op);
+            log::write("menu: vr_hud_opacity -> %.2f", op);
+            break;
+        }
         case xr::VrMenuItemId::ReticleStyle: {
             bool ret_en = true;
             int style_i = 0;
@@ -764,7 +776,7 @@ std::string handle_pipe_command(const std::string& raw_cmd) {
         return "pong";
     }
     if (verb == "help") {
-        return "Commands: ping | status | vr_menu [on|off|toggle] | save_config | vr_mode theater|sbs|stereo|mono | vr_quality balanced|ssaa|native4k|max | turn_mode smooth|snap | snap_turn_deg <15..90> | comfort_vignette <0..0.85> | left_handed on|off|sticks | two_handed_grip on|off | height_offset <-0.6..0.6> | reticle_style crosshair|dot | vr_melee_gesture on|off | vr_cooling_gesture on|off | sbs_status | sky_status | sbs_res_scale <0.5..2.0> | sbs_aa_mode smaa|taa|fxaa|none | vr_hbao on|off | vr_resample_mode lanczos|bicubic_sharp|bicubic|linear | vr_taa_sharpness <0..2> | vr_lod_scale <0.5..4.0> | vr_mip_bias <-1.5..1.0> | vr_anisotropy <-1|0..16> | sbs_native_rt on|off | sbs_fov asym|sym | vr_hud on|off | vr_hud_scale <0.4..2.0> | vr_hud_depth <0.8..10.0> | vr_hud_mask on|off | vr_weapon_6dof on|off | vr_weapon_y_offset <-0.40..0.20> | haptic_scale <0..1> | haptic_test | controller_shortcuts on|off | vr_reticle on|off | reticle_scale <0.25..2.0> | reticle_depth <1..100> | auto_first_person on|off | toggle_1p | aim_mode head|hand|off|status | hand_pitch <-45..45> | head_aim on|off|status|sign <ys> <ps> | vr_sharpen <0..1> | vr_res_scale <0.5..2.0> | mono_taa on|off | vr_delay <0..2> | stereo_phase | stereo_delay <0..2> | stereo_fov sym|asym | vr_scale <0.25..1.0> | world_scale <0.25..4.0> | ipd_scale <0.0..2.0> | fb_status | fb_shadows [...] | fb_vtable | fb_scan_rv | fb_rv_trace | fb_vr_clean on|off | fb_fov <deg> | fb_res_scale <0.5..2.0> | fb_ui on|off | dump [path] | peek <hex> <len> | scan <sec> <aob> | recenter | theater on|off | theater size <w> <d>";
+        return "Commands: ping | status | vr_menu [on|off|toggle] | save_config | vr_mode theater|sbs|stereo|mono | vr_quality balanced|ssaa|native4k|max | turn_mode smooth|snap | snap_turn_deg <15..90> | comfort_vignette <0..0.85> | left_handed on|off|sticks | two_handed_grip on|off | height_offset <-0.6..0.6> | reticle_style crosshair|dot | vr_melee_gesture on|off | vr_cooling_gesture on|off | sbs_status | sky_status | sbs_res_scale <0.5..2.0> | sbs_aa_mode smaa|taa|fxaa|none | vr_hbao on|off | vr_resample_mode lanczos|bicubic_sharp|bicubic|linear | vr_taa_sharpness <0..2> | vr_lod_scale <0.5..4.0> | vr_mip_bias <-1.5..1.0> | vr_anisotropy <-1|0..16> | sbs_native_rt on|off | sbs_fov asym|sym | vr_hud on|off | vr_hud_scale <0.4..2.0> | vr_hud_opacity <0.2..1.0> | vr_hud_depth <0.8..10.0> | vr_hud_mask on|off | vr_weapon_6dof on|off | vr_weapon_y_offset <-0.40..0.20> | haptic_scale <0..1> | haptic_test | controller_shortcuts on|off | vr_reticle on|off | reticle_scale <0.25..2.0> | reticle_depth <1..100> | auto_first_person on|off | toggle_1p | aim_mode head|hand|off|status | hand_pitch <-45..45> | head_aim on|off|status|sign <ys> <ps> | vr_sharpen <0..1> | vr_res_scale <0.5..2.0> | mono_taa on|off | vr_delay <0..2> | stereo_phase | stereo_delay <0..2> | stereo_fov sym|asym | vr_scale <0.25..1.0> | world_scale <0.25..4.0> | ipd_scale <0.0..2.0> | fb_status | fb_shadows [...] | fb_vtable | fb_scan_rv | fb_rv_trace | fb_vr_clean on|off | fb_fov <deg> | fb_res_scale <0.5..2.0> | fb_ui on|off | dump [path] | peek <hex> <len> | scan <sec> <aob> | recenter | theater on|off | theater size <w> <d>";
     }
     if (verb == "vr_menu") {
         std::string arg;
@@ -1321,6 +1333,19 @@ std::string handle_pipe_command(const std::string& raw_cmd) {
         o << "OK vr_hud_scale=" << clamped;
         return o.str();
     }
+    if (verb == "vr_hud_opacity") {
+        float op = 1.0f;
+        if (!(iss >> op)) return "ERROR usage: vr_hud_opacity <0.2..1.0>";
+        const float clamped = std::clamp(op, 0.2f, 1.0f);
+        {
+            std::lock_guard<std::mutex> lock(g_cfg_mutex);
+            g_cfg.vr_hud_opacity = clamped;
+        }
+        g_xr.set_vr_hud_opacity(clamped);
+        std::ostringstream o;
+        o << "OK vr_hud_opacity=" << clamped;
+        return o.str();
+    }
     if (verb == "vr_hud_depth") {
         float d = 2.2f;
         if (!(iss >> d)) return "ERROR usage: vr_hud_depth <0.8..10.0>";
@@ -1611,6 +1636,7 @@ std::string handle_pipe_command(const std::string& raw_cmd) {
           << " vr_hud=" << (xr_st.vr_hud ? 1 : 0)
           << "(act=" << (xr_st.vr_hud_active ? 1 : 0)
           << ",sc=" << xr_st.vr_hud_scale
+          << ",op=" << xr_st.vr_hud_opacity
           << ",d=" << xr_st.vr_hud_depth_m
           << ",mask=" << (xr_st.vr_hud_mask_center ? 1 : 0) << ")"
           << " fp6dof=" << (cfg_copy.vr_weapon_6dof ? 1 : 0)
@@ -2282,6 +2308,7 @@ void start() {
     g_xr.set_height_offset_m(loaded.height_offset_m);
     g_xr.set_vr_hud(loaded.vr_hud);
     g_xr.set_vr_hud_scale(loaded.vr_hud_scale);
+    g_xr.set_vr_hud_opacity(loaded.vr_hud_opacity);
     g_xr.set_vr_hud_depth_m(loaded.vr_hud_depth_m);
     g_xr.set_vr_hud_mask_center(loaded.vr_hud_mask_center);
     hooks::set_weapon_6dof_enabled(loaded.vr_weapon_6dof);
@@ -2296,7 +2323,7 @@ void start() {
         init_opts.left_handed_swap_sticks = loaded.left_handed && loaded.left_handed_swap_sticks;
         hooks::set_virtual_gamepad_options(init_opts);
     }
-    log::write("config: enabled=%d theater=%d vr_scale=%.2f vr_res=%.2f sbs_res=%.2f sbs_aa=%s hbao=%d resample=%s lod=%.2f mip=%.2f aniso=%d native_rt=%d sharpen=%.2f mono_taa=%d reticle=%d(%s) reticle_scale=%.2f ret_depth=%.1f vr_hud=%d(sc=%.2f,d=%.1fm,mask=%d) fp6dof=%d(y=%.2f) turn=%s(%.0fdeg) vig=%.2f lh=%d(sw=%d) 2h=%d h_off=%+.2fm melee=%d cool=%d haptic=%.2f pad_sc=%d auto_1p=%d sbs_fov=%s aim_mode=%s hand_pitch=%.1f world_scale=%.2f ipd_scale=%.2f culling_fov=%.1f vr_delay=%d delay=%d sfov=%s",
+    log::write("config: enabled=%d theater=%d vr_scale=%.2f vr_res=%.2f sbs_res=%.2f sbs_aa=%s hbao=%d resample=%s lod=%.2f mip=%.2f aniso=%d native_rt=%d sharpen=%.2f mono_taa=%d reticle=%d(%s) reticle_scale=%.2f ret_depth=%.1f vr_hud=%d(sc=%.2f,op=%.2f,d=%.1fm,mask=%d) fp6dof=%d(y=%.2f) turn=%s(%.0fdeg) vig=%.2f lh=%d(sw=%d) 2h=%d h_off=%+.2fm melee=%d cool=%d haptic=%.2f pad_sc=%d auto_1p=%d sbs_fov=%s aim_mode=%s hand_pitch=%.1f world_scale=%.2f ipd_scale=%.2f culling_fov=%.1f vr_delay=%d delay=%d sfov=%s",
                loaded.enabled ? 1 : 0, loaded.theater ? 1 : 0,
                loaded.vr_scale, loaded.vr_res_scale, loaded.sbs_res_scale,
                loaded.sbs_aa_mode.c_str(), loaded.vr_hbao ? 1 : 0, loaded.vr_resample_mode.c_str(),
@@ -2305,7 +2332,7 @@ void start() {
                loaded.vr_sharpen,
                loaded.mono_taa ? 1 : 0, loaded.vr_reticle ? 1 : 0, loaded.reticle_style.c_str(),
                loaded.reticle_scale, loaded.reticle_depth_m,
-               loaded.vr_hud ? 1 : 0, loaded.vr_hud_scale, loaded.vr_hud_depth_m, loaded.vr_hud_mask_center ? 1 : 0,
+               loaded.vr_hud ? 1 : 0, loaded.vr_hud_scale, loaded.vr_hud_opacity, loaded.vr_hud_depth_m, loaded.vr_hud_mask_center ? 1 : 0,
                loaded.vr_weapon_6dof ? 1 : 0, loaded.vr_weapon_y_offset,
                loaded.turn_mode.c_str(), loaded.snap_turn_deg, loaded.comfort_vignette,
                loaded.left_handed ? 1 : 0, loaded.left_handed_swap_sticks ? 1 : 0,
@@ -2354,6 +2381,9 @@ void start() {
     g_xr.set_head_aim_query([]() {
         const hooks::HeadAimState st = hooks::get_head_aim_state();
         return xr::HeadAimTracking{st.live, st.applied_yaw, st.applied_pitch, st.is_hand, st.hand_tracked};
+    });
+    g_xr.set_muzzle_origin_query([](math::Vec3& out_off) {
+        return hooks::muzzle::get_active_muzzle_offset(out_off);
     });
 
     hooks::install_present_hook(on_present, on_resize, on_post_present);

@@ -297,6 +297,8 @@ uint16_t StickDpadProcessor::process(ControllerState& state, bool enabled, bool 
     if (mag < kRelease) {
         owned_ = modifier;
         dir_ = 0;
+    } else if (!modifier && dir_ == 0) {
+        owned_ = false;  // Only brushed the modifier: give the stick back at once
     }
     uint16_t pressed = 0;
     if (owned_) {
@@ -450,7 +452,19 @@ ShortcutResult ControllerShortcutProcessor::process(ControllerState& state, uint
     return res;
 }
 
-bool ControllerActions::create(XrInstance instance, XrSession session, bool enable_frame_controller) {
+bool ControllerActions::create(XrInstance instance,
+                               XrSession session,
+                               bool enable_frame_controller,
+                               bool enable_thumbrest) {
+    has_frame_actions_ = false;
+    has_thumbrest_actions_ = false;
+    thumbrest_logged_ = false;
+    thumbrest_touch_logged_ = false;
+    first_left_stick_logged_ = false;
+    first_right_stick_logged_ = false;
+    first_left_btn_logged_ = false;
+    first_right_btn_logged_ = false;
+
     XrActionSetCreateInfo set_info{XR_TYPE_ACTION_SET_CREATE_INFO};
     std::strncpy(set_info.actionSetName, "gameplay", XR_MAX_ACTION_SET_NAME_SIZE - 1);
     std::strncpy(set_info.localizedActionSetName, "Gameplay", XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE - 1);
@@ -466,7 +480,7 @@ bool ControllerActions::create(XrInstance instance, XrSession session, bool enab
         return false;
     }
 
-    const bool ok =
+    bool ok =
         create_action(instance, action_set_, "move", XR_ACTION_TYPE_VECTOR2F_INPUT, 0, nullptr, &move_) &&
         create_action(instance, action_set_, "look", XR_ACTION_TYPE_VECTOR2F_INPUT, 0, nullptr, &look_) &&
         create_action(instance, action_set_, "left_trigger", XR_ACTION_TYPE_FLOAT_INPUT, 0, nullptr, &left_trigger_) &&
@@ -480,17 +494,27 @@ bool ControllerActions::create(XrInstance instance, XrSession session, bool enab
         create_action(instance, action_set_, "left_stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &left_stick_click_) &&
         create_action(instance, action_set_, "right_stick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &right_stick_click_) &&
         create_action(instance, action_set_, "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &menu_) &&
-        create_action(instance, action_set_, "left_bumper", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &left_bumper_) &&
-        create_action(instance, action_set_, "right_bumper", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &right_bumper_) &&
-        create_action(instance, action_set_, "dpad_up", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_up_) &&
-        create_action(instance, action_set_, "dpad_down", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_down_) &&
-        create_action(instance, action_set_, "dpad_left", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_left_) &&
-        create_action(instance, action_set_, "dpad_right", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_right_) &&
-        create_action(instance, action_set_, "left_thumbrest", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &thumbrest_[0]) &&
-        create_action(instance, action_set_, "right_thumbrest", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &thumbrest_[1]) &&
         create_action(instance, action_set_, "aim_pose", XR_ACTION_TYPE_POSE_INPUT, 2, hand_paths_, &aim_pose_) &&
         create_action(instance, action_set_, "grip_pose", XR_ACTION_TYPE_POSE_INPUT, 2, hand_paths_, &grip_pose_) &&
         create_action(instance, action_set_, "haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT, 2, hand_paths_, &haptic_);
+
+    if (ok && enable_frame_controller) {
+        ok =
+            create_action(instance, action_set_, "left_bumper", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &left_bumper_) &&
+            create_action(instance, action_set_, "right_bumper", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &right_bumper_) &&
+            create_action(instance, action_set_, "dpad_up", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_up_) &&
+            create_action(instance, action_set_, "dpad_down", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_down_) &&
+            create_action(instance, action_set_, "dpad_left", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_left_) &&
+            create_action(instance, action_set_, "dpad_right", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &dpad_right_);
+        has_frame_actions_ = ok;
+    }
+
+    if (ok && enable_thumbrest) {
+        ok =
+            create_action(instance, action_set_, "left_thumbrest", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &thumbrest_[0]) &&
+            create_action(instance, action_set_, "right_thumbrest", XR_ACTION_TYPE_BOOLEAN_INPUT, 0, nullptr, &thumbrest_[1]);
+        has_thumbrest_actions_ = ok;
+    }
 
     if (!ok) {
         destroy();
@@ -520,11 +544,13 @@ bool ControllerActions::create(XrInstance instance, XrSession session, bool enab
         {haptic_, "/user/hand/right/output/haptic"},
     };
     auto rest_bindings = touch_bindings;
-    rest_bindings.push_back({thumbrest_[0], "/user/hand/left/input/thumbrest/touch"});
-    rest_bindings.push_back({thumbrest_[1], "/user/hand/right/input/thumbrest/touch"});
+    if (has_thumbrest_actions_) {
+        rest_bindings.push_back({thumbrest_[0], "/user/hand/left/input/thumbrest/touch"});
+        rest_bindings.push_back({thumbrest_[1], "/user/hand/right/input/thumbrest/touch"});
+    }
     // One unknown path makes the runtime reject a whole profile, so retry without the thumbrests.
     auto suggest_touch = [&](const char* profile) {
-        if (!suggest_profile(instance, profile, rest_bindings)) {
+        if (!has_thumbrest_actions_ || !suggest_profile(instance, profile, rest_bindings)) {
             suggest_profile(instance, profile, touch_bindings);
         }
     };
@@ -742,6 +768,16 @@ void ControllerActions::destroy() {
         xrDestroyActionSet(action_set_);
         action_set_ = XR_NULL_HANDLE;
     }
+    left_bumper_ = XR_NULL_HANDLE;
+    right_bumper_ = XR_NULL_HANDLE;
+    dpad_up_ = XR_NULL_HANDLE;
+    dpad_down_ = XR_NULL_HANDLE;
+    dpad_left_ = XR_NULL_HANDLE;
+    dpad_right_ = XR_NULL_HANDLE;
+    thumbrest_[0] = XR_NULL_HANDLE;
+    thumbrest_[1] = XR_NULL_HANDLE;
+    has_frame_actions_ = false;
+    has_thumbrest_actions_ = false;
     haptic_active_[0] = false;
     haptic_active_[1] = false;
 }
@@ -836,8 +872,10 @@ void ControllerActions::poll(XrSession session,
     };
 
     bool any_active = false;
-    any_active |= read_vec2(move_, out_state.move_x, out_state.move_y);
-    any_active |= read_vec2(look_, out_state.look_x, out_state.look_y);
+    const bool move_act = read_vec2(move_, out_state.move_x, out_state.move_y);
+    const bool look_act = read_vec2(look_, out_state.look_x, out_state.look_y);
+    any_active |= move_act;
+    any_active |= look_act;
     any_active |= read_float(left_trigger_, out_state.left_trigger);
     any_active |= read_float(right_trigger_, out_state.right_trigger);
     any_active |= read_float(left_grip_, out_state.left_grip);
@@ -849,29 +887,63 @@ void ControllerActions::poll(XrSession session,
     any_active |= read_bool(left_stick_click_, out_state.left_stick_click);
     any_active |= read_bool(right_stick_click_, out_state.right_stick_click);
     any_active |= read_bool(menu_, out_state.menu);
-    any_active |= read_bool(left_bumper_, out_state.left_bumper);
-    any_active |= read_bool(right_bumper_, out_state.right_bumper);
-    bool dp_u = false, dp_d = false, dp_l = false, dp_r = false;
-    any_active |= read_bool(dpad_up_, dp_u);
-    any_active |= read_bool(dpad_down_, dp_d);
-    any_active |= read_bool(dpad_left_, dp_l);
-    any_active |= read_bool(dpad_right_, dp_r);
-    uint16_t raw_dp = 0;
-    if (dp_u) raw_dp |= XINPUT_GAMEPAD_DPAD_UP;
-    if (dp_d) raw_dp |= XINPUT_GAMEPAD_DPAD_DOWN;
-    if (dp_l) raw_dp |= XINPUT_GAMEPAD_DPAD_LEFT;
-    if (dp_r) raw_dp |= XINPUT_GAMEPAD_DPAD_RIGHT;
-    out_state.raw_dpad = raw_dp;
-    const bool rest_l = read_bool(thumbrest_[0], out_state.thumbrest[0]);
-    const bool rest_r = read_bool(thumbrest_[1], out_state.thumbrest[1]);
-    out_state.thumbrest_supported = rest_l || rest_r;
-    if (any_active && !thumbrest_logged_) {
-        thumbrest_logged_ = true;
-        log::write("xr_actions: thumbrest input left=%d right=%d", rest_l ? 1 : 0, rest_r ? 1 : 0);
+    if (has_frame_actions_) {
+        any_active |= read_bool(left_bumper_, out_state.left_bumper);
+        any_active |= read_bool(right_bumper_, out_state.right_bumper);
+        bool dp_u = false, dp_d = false, dp_l = false, dp_r = false;
+        any_active |= read_bool(dpad_up_, dp_u);
+        any_active |= read_bool(dpad_down_, dp_d);
+        any_active |= read_bool(dpad_left_, dp_l);
+        any_active |= read_bool(dpad_right_, dp_r);
+        uint16_t raw_dp = 0;
+        if (dp_u) raw_dp |= XINPUT_GAMEPAD_DPAD_UP;
+        if (dp_d) raw_dp |= XINPUT_GAMEPAD_DPAD_DOWN;
+        if (dp_l) raw_dp |= XINPUT_GAMEPAD_DPAD_LEFT;
+        if (dp_r) raw_dp |= XINPUT_GAMEPAD_DPAD_RIGHT;
+        out_state.raw_dpad = raw_dp;
     }
-    if ((out_state.thumbrest[0] || out_state.thumbrest[1]) && !thumbrest_touch_logged_) {
-        thumbrest_touch_logged_ = true;
-        log::write("xr_actions: first thumbrest touch seen (%s)", out_state.thumbrest[0] ? "left" : "right");
+    if (has_thumbrest_actions_) {
+        const bool rest_l = read_bool(thumbrest_[0], out_state.thumbrest[0]);
+        const bool rest_r = read_bool(thumbrest_[1], out_state.thumbrest[1]);
+        out_state.thumbrest_supported = rest_l || rest_r;
+        if (any_active && !thumbrest_logged_) {
+            thumbrest_logged_ = true;
+            log::write("xr_actions: thumbrest input left=%d right=%d", rest_l ? 1 : 0, rest_r ? 1 : 0);
+        }
+        if ((out_state.thumbrest[0] || out_state.thumbrest[1]) && !thumbrest_touch_logged_) {
+            thumbrest_touch_logged_ = true;
+            log::write("xr_actions: first thumbrest touch seen (%s)", out_state.thumbrest[0] ? "left" : "right");
+        }
+    }
+    if (!first_left_stick_logged_ &&
+        (std::fabs(out_state.move_x) > 0.20f || std::fabs(out_state.move_y) > 0.20f)) {
+        first_left_stick_logged_ = true;
+        log::write("xr_actions: first LEFT stick move=(%.2f,%.2f,act=%d)",
+                   out_state.move_x, out_state.move_y, move_act ? 1 : 0);
+    }
+    if (!first_right_stick_logged_ &&
+        (std::fabs(out_state.look_x) > 0.20f || std::fabs(out_state.look_y) > 0.20f)) {
+        first_right_stick_logged_ = true;
+        log::write("xr_actions: first RIGHT stick look=(%.2f,%.2f,act=%d)",
+                   out_state.look_x, out_state.look_y, look_act ? 1 : 0);
+    }
+    if (!first_left_btn_logged_ &&
+        (out_state.x || out_state.y || out_state.menu || out_state.left_stick_click ||
+         out_state.left_trigger > 0.35f || out_state.left_grip > 0.35f)) {
+        first_left_btn_logged_ = true;
+        log::write("xr_actions: first LEFT btn (x=%d y=%d m=%d l3=%d lt=%.2f lg=%.2f) move=(%.2f,%.2f,act=%d)",
+                   out_state.x ? 1 : 0, out_state.y ? 1 : 0, out_state.menu ? 1 : 0,
+                   out_state.left_stick_click ? 1 : 0, out_state.left_trigger, out_state.left_grip,
+                   out_state.move_x, out_state.move_y, move_act ? 1 : 0);
+    }
+    if (!first_right_btn_logged_ &&
+        (out_state.a || out_state.b || out_state.right_stick_click ||
+         out_state.right_trigger > 0.35f || out_state.right_grip > 0.35f)) {
+        first_right_btn_logged_ = true;
+        log::write("xr_actions: first RIGHT btn (a=%d b=%d r3=%d rt=%.2f rg=%.2f) look=(%.2f,%.2f,act=%d)",
+                   out_state.a ? 1 : 0, out_state.b ? 1 : 0, out_state.right_stick_click ? 1 : 0,
+                   out_state.right_trigger, out_state.right_grip,
+                   out_state.look_x, out_state.look_y, look_act ? 1 : 0);
     }
 
     // Hysteresis latch for grip-as-bumper.

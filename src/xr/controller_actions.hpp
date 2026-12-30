@@ -153,7 +153,10 @@ private:
 
 class ControllerActions {
 public:
-    bool create(XrInstance instance, XrSession session, bool enable_frame_controller = false);
+    bool create(XrInstance instance,
+                XrSession session,
+                bool enable_frame_controller = false,
+                bool enable_thumbrest = true);
     void destroy();
     void poll(XrSession session, XrSpace base_space, XrTime predicted_time, ControllerState& out_state);
     void log_current_profiles(XrInstance instance, XrSession session) const;
@@ -186,8 +189,14 @@ private:
     XrAction dpad_left_ = XR_NULL_HANDLE;
     XrAction dpad_right_ = XR_NULL_HANDLE;
     XrAction thumbrest_[2]{XR_NULL_HANDLE, XR_NULL_HANDLE};
+    bool has_frame_actions_ = false;
+    bool has_thumbrest_actions_ = false;
     bool thumbrest_logged_ = false;
     bool thumbrest_touch_logged_ = false;
+    bool first_left_stick_logged_ = false;
+    bool first_right_stick_logged_ = false;
+    bool first_left_btn_logged_ = false;
+    bool first_right_btn_logged_ = false;
     XrAction aim_pose_ = XR_NULL_HANDLE;
     XrAction grip_pose_ = XR_NULL_HANDLE;
     XrAction haptic_ = XR_NULL_HANDLE;

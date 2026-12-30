@@ -51,6 +51,8 @@ void set_weapon_known_locked(bool known) {
 }
 bool g_have_point = false;
 math::Vec3 g_point{};  // Current shot origin in tracking space, relative to the soldier's eye
+bool g_have_drawn_point = false;
+math::Vec3 g_drawn_point{};  // Latest drawn 1P gun muzzle in tracking space, relative to the soldier's eye
 double g_gap_sum = 0.0;
 float g_gap_max = 0.0f;
 uint32_t g_gap_count = 0;
@@ -83,6 +85,8 @@ void restore_locked() {
         put(object + g_layout.shot + g_layout.visual_at_bone, &s.original.visual_at_bone, 1);
     }
     g_any_patched = false;
+    g_have_point = false;
+    g_have_drawn_point = false;
 }
 
 void write_report(const std::string& text) {
@@ -448,10 +452,26 @@ void on_drawn(const math::FirstPersonWeaponDelta& delta) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_settings.enabled || !g_have_point || !g_any_patched || !delta.apply_hand_6dof) return;
     const math::Vec3 p = to_tracking(delta, math::compute_muzzle_in_aim_space(delta, g_settings.right_m, g_settings.up_m, g_settings.forward_m));
+    g_drawn_point = p;
+    g_have_drawn_point = true;
     const float gap = std::hypot(p.x - g_point.x, p.y - g_point.y, p.z - g_point.z);
     g_gap_sum += gap;
     g_gap_max = std::max(g_gap_max, gap);
     ++g_gap_count;
+}
+
+bool get_active_muzzle_offset(math::Vec3& out_offset_m) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_settings.enabled || !g_any_patched) return false;
+    if (g_have_drawn_point) {
+        out_offset_m = g_drawn_point;
+        return true;
+    }
+    if (g_have_point) {
+        out_offset_m = g_point;
+        return true;
+    }
+    return false;
 }
 
 std::string current_weapon() {

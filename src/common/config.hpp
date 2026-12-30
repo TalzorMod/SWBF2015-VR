@@ -59,6 +59,7 @@ struct Config {
     bool controller_shortcuts = true;   // L3+R3 Recenter & Menu+button chords
     bool vr_hud = true;                 // Composite real 2D in-game HUD in VR
     float vr_hud_scale = 1.0f;          // Virtual VR HUD size scale (0.4..2.0)
+    float vr_hud_opacity = 1.0f;        // Virtual VR HUD opacity during gameplay (0.2..1.0)
     float vr_hud_depth_m = 2.2f;        // Virtual VR HUD stereo depth (0.8..10.0 m)
     bool vr_hud_mask_center = true;     // Mask 2D center crosshair while aiming live
     bool vr_weapon_6dof = true;         // 6DOF 1P weapon tracking via FirstPersonTransform

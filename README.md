@@ -1,4 +1,4 @@
-# SWBF2015-VR (`v1.3.0`) — by **TalzorMod**
+# SWBF2015-VR (`v1.3.1`) — by **TalzorMod**
 
 **Native DirectX 11 OpenXR VR Mod for *Star Wars Battlefront (2015) Ultimate Edition***
 
@@ -14,7 +14,7 @@ SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native du
 ## Key Features
 
 - **True Native Dual-Eye Stereo 3D (`StereoSBS`) & 6DOF Mono (`Mono6DOF`)**: Hooks Frostbite's `WorldRenderModule::buildWorldViews` to render full-resolution per-eye D3D11 textures with asymmetric OpenXR eye FOVs, exact IPD, and rock-solid frame-matched camera tracking.
-- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, head/hand move direction, anti-aliasing, HBAO, eye resolution scale, turn mode & max turn speed, snap-turn, horizon lock, thumbrest D-pad, comfort vignette, per-weapon grip & muzzle offsets, Fire From Gun, arm sync, weapon smoothing, two-handed grip, left-handed mode, seated height offset, HUD toggle & HUD scale, reticle style, gestures, and haptics live inside your headset — settings **auto-save** to `swbfvr.ini` when you close the menu!
+- **In-VR Quick-Settings Menu (`F8` or `Menu + R3`)**: Change VR mode, aim mode, head/hand move direction, anti-aliasing, HBAO, eye resolution scale, turn mode & max turn speed, snap-turn, horizon lock, thumbrest D-pad, comfort vignette, per-weapon grip & muzzle offsets, Fire From Gun, arm sync, weapon smoothing, two-handed grip, left-handed mode, seated height offset, HUD toggle, HUD scale & **HUD opacity (`20%–100%`)**, reticle style, gestures, and haptics live inside your headset — settings **auto-save** to `swbfvr.ini` when you close the menu!
 - **Decoupled 6DOF Hand-Aim, Fire From Gun & Per-Weapon Offsets (`F11` or `Menu + X`)**:
   - **Fire From Gun (`fire_from_gun = 1`)**: Shots in 6DOF Hand-Aim originate directly from the drawn blaster barrel instead of the camera eye, with live per-weapon **Muzzle Forward / Down-Up / Left-Right** tuning.
   - **Per-Weapon Grip & Muzzle Offsets (`[weapons]`)**: Automatically recognizes your active blaster and recalls its own grip & muzzle offsets (or switch any weapon back to shared defaults via **`Offsets For`**). Optional community-tuned presets for 9 blasters (`DH-17`, `DLT-19`, `E-11`, `EE-3`, `RT-97C`, `SE-14C`, `T-21B`, `Relby-V10`, `X-8 Night Sniper`) are included in `presets/weapon_offsets_example.ini`.
@@ -25,7 +25,7 @@ SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native du
   - **Horizon Lock & Max Turn Speed (`turn_speed_deg = 180`)**: Keeps view pitch locked to your head/hand while on foot and caps runaway Frostbite smooth-turn stick acceleration (flight pitch in starfighters stays untouched).
 - **Projective Sky & Cloud Fix**: Corrects Frostbite's `PhysicalSky` frustum corner rays for asymmetric VR lenses — zero lens distortion or sky drift.
 - **Crisp Frostbite VR Visuals**: Native **Frostbite SMAA 1x** (or independent **Per-Eye TAA**), **stereo-safe single-frame HBAO**, LOD boost (`1.35×`), sharper texture mip bias (`-0.32`), `16×` anisotropic filtering, and optional CAS sharpening.
-- **Real In-Game 2D HUD in 3D VR (`F7` or `Menu + Y`)**: Renders minimap, health, blaster cooling bar, Star Cards, objectives, and pause menus on a comfortable floating 3D stereo plane (`2.2 m`) while masking the flat center crosshair during live aiming.
+- **Real In-Game 2D HUD in 3D VR (`F7` or `Menu + Y`)**: Renders minimap, health, blaster cooling bar, Star Cards, objectives, and pause menus on a comfortable floating 3D stereo plane (`2.2 m`) with live **HUD Scale** and **HUD Opacity** (`20%–100%`, keeping pause menus crisp) while masking the flat center crosshair during live aiming. *(Tip: Raising Battlefront's desktop window resolution to 1440p/4K sharpens the 2D HUD in VR at near-zero FPS cost in `StereoSBS`.)*
 - **Full VR Comfort & Accessibility**: Instant **Snap-Turn** (`15°–90°`) or **Smooth-Turn**, optional dynamic **Comfort Vignette**, **Left-Handed Mode** (with optional stick swap), **Seated/Standing Height Offset** (`-0.60 m` to `+0.60 m`), **Melee Swing** gesture, and **Crosshair / Center Dot / Off** reticle styles.
 - **Multi-Headset OpenXR Support & Haptics**: Tested on **Apple Vision Pro (KRVR XR Runtime 2.0 + PSVR2 Sense)** and built with native OpenXR profiles for **Meta Quest 3 / 3S (Virtual Desktop VDXR / Meta Link)**, **Valve Steam Frame**, **Valve Index**, **Pimax Crystal / Super**, **PSVR2 PC Adapter**, **Pico 4**, **HP Reverb G2**, **HTC Vive Cosmos**, and **WMR** — including full `XInputSetState` → OpenXR vibration haptics.
 
@@ -33,7 +33,7 @@ SWBF2015-VR is a standalone `dinput8.dll` proxy mod that brings **true native du
 
 ## Installation (No Installer Needed)
 
-1. Download **`SWBF2015-VR-v1.3.0-win64.zip`** from the [Releases](../../releases) page.
+1. Download **`SWBF2015-VR-v1.3.1-win64.zip`** from the [Releases](../../releases) page.
 2. Extract **`dinput8.dll`** and **`swbfvr.ini`** directly into your *Star Wars Battlefront (2015)* installation folder (right next to `starwarsbattlefront.exe`), e.g.:
    - Steam: `C:\Program Files (x86)\Steam\steamapps\common\STAR WARS Battlefront\`
    - EA App / Origin: `C:\Program Files\EA Games\STAR WARS Battlefront\`
